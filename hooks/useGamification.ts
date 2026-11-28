@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { UserProgress, Badge, ToastNotification, Challenge, LeaderboardEntry } from '../types';
 
 const LEVEL_THRESHOLDS = [0, 100, 300, 600, 1000, 1500, 2500, 4000, 6000, 10000];
@@ -46,6 +46,8 @@ const MOCK_LEADERBOARD: LeaderboardEntry[] = [
 ];
 
 export const useGamification = (role: string | null) => {
+  const isEnabled = Boolean(role && role !== 'visitor');
+
   const [progress, setProgress] = useState<UserProgress>({
     xp: 0,
     level: 1,
@@ -59,55 +61,58 @@ export const useGamification = (role: string | null) => {
     challenges: WEEKLY_CHALLENGES
   });
 
+  const progressRef = useRef<UserProgress>(progress);
+  progressRef.current = progress;
+
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
 
-  // Load from Storage
+  // Load from Storage (only when gamification is enabled)
   useEffect(() => {
-    if (!role) return;
+    if (!isEnabled || !role) {
+      setToasts(prev => prev.filter(t => t.type !== 'achievement'));
+      return;
+    }
     const stored = localStorage.getItem(`mnac_progress_${role}`);
     if (stored) {
       const parsed = JSON.parse(stored);
-      // Merge with default structure to ensure new fields exists
-      setProgress({ ...progress, ...parsed, challenges: parsed.challenges || WEEKLY_CHALLENGES });
-      
-      // Check Streak Logic
+      const merged = { ...progressRef.current, ...parsed, challenges: parsed.challenges || WEEKLY_CHALLENGES };
+      progressRef.current = merged;
+      setProgress(merged);
       checkStreak(parsed);
     } else {
-      // First visit ever
-      localStorage.setItem(`mnac_progress_${role}`, JSON.stringify(progress));
+      localStorage.setItem(`mnac_progress_${role}`, JSON.stringify(progressRef.current));
     }
-  }, [role]);
+  }, [role, isEnabled]);
 
   // Save to Storage on Change
   useEffect(() => {
-    if (!role) return;
+    if (!isEnabled || !role) return;
     localStorage.setItem(`mnac_progress_${role}`, JSON.stringify(progress));
-  }, [progress, role]);
+  }, [progress, role, isEnabled]);
 
   // --- HELPERS ---
 
   const checkStreak = (storedProgress: UserProgress) => {
+    if (!isEnabled) return;
     const lastVisitDate = new Date(storedProgress.lastVisit).setHours(0,0,0,0);
     const today = new Date().setHours(0,0,0,0);
     const diffTime = Math.abs(today - lastVisitDate);
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
     if (diffDays === 1) {
-      // Ayer fue la última visita -> Increment streak
       const newStreak = storedProgress.streak + 1;
       updateStreak(newStreak);
       if (newStreak === 3) unlockBadge('b13');
       if (newStreak === 7) unlockBadge('b14');
     } else if (diffDays > 1) {
-      // Se rompió la racha -> Reset to 1 (today is day 1)
       updateStreak(1);
     } else {
-      // Same day visit -> no streak change, just update time
       updateStreak(storedProgress.streak);
     }
   };
 
   const updateStreak = (streak: number) => {
+    if (!isEnabled) return;
     setProgress(prev => ({
       ...prev,
       streak: streak,
@@ -116,7 +121,8 @@ export const useGamification = (role: string | null) => {
   };
 
   const addToast = (type: ToastNotification['type'], message: string, subMessage?: string) => {
-    const id = Date.now().toString();
+    if (type === 'achievement' && !isEnabled) return;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts(prev => [...prev, { id, type, message, subMessage }]);
     setTimeout(() => removeToast(id), 4000);
   };
@@ -125,74 +131,88 @@ export const useGamification = (role: string | null) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   };
 
-  const addXP = (amount: number) => {
-    setProgress(prev => {
-      const newXP = prev.xp + amount;
-      let newLevel = prev.level;
-      
-      // Check Level Up
-      const nextThreshold = LEVEL_THRESHOLDS[prev.level];
-      if (nextThreshold && newXP >= nextThreshold) {
-        newLevel += 1;
-        addToast('achievement', `¡Has subido al Nivel ${newLevel}!`, 'Nueva insignia de perfil desbloqueada.');
-        if (newLevel === 5) setTimeout(() => unlockBadge('b7'), 1000);
-      }
+  const computeLevelForXP = (xp: number, currentLevel: number): number => {
+    let lvl = currentLevel;
+    while (LEVEL_THRESHOLDS[lvl] !== undefined && xp >= LEVEL_THRESHOLDS[lvl]) {
+      lvl += 1;
+    }
+    return lvl;
+  };
 
-      return { ...prev, xp: newXP, level: newLevel };
-    });
+  const addXP = (amount: number) => {
+    if (!isEnabled) return;
+    const current = progressRef.current;
+    const newXP = current.xp + amount;
+    const newLevel = computeLevelForXP(newXP, current.level);
+
+    const nextState: UserProgress = { ...current, xp: newXP, level: newLevel };
+    progressRef.current = nextState;
+    setProgress(nextState);
+
+    if (newLevel > current.level) {
+      addToast('achievement', `¡Has subido al Nivel ${newLevel}!`, 'Nueva insignia de perfil desbloqueada.');
+      if (newLevel >= 5 && !current.unlockedBadges.includes('b7')) {
+        setTimeout(() => unlockBadge('b7'), 1000);
+      }
+    }
   };
 
   const unlockBadge = (badgeId: string) => {
-    // Necesitamos usar functional update para acceder al estado más reciente
-    setProgress(currentProgress => {
-      if (currentProgress.unlockedBadges.includes(badgeId)) return currentProgress;
+    if (!isEnabled) return;
+    const current = progressRef.current;
+    if (current.unlockedBadges.includes(badgeId)) return;
 
-      const badge = BADGES_DEF.find(b => b.id === badgeId);
-      if (badge) {
-        addToast('achievement', `Logro Desbloqueado: ${badge.title}`, `+${badge.xpReward} XP`);
-        
-        // Calculamos XP y Nivel nuevos dentro de la misma actualización
-        const newXP = currentProgress.xp + badge.xpReward;
-        let newLevel = currentProgress.level;
-        const nextThreshold = LEVEL_THRESHOLDS[currentProgress.level];
-        if (nextThreshold && newXP >= nextThreshold) {
-           newLevel += 1;
-           setTimeout(() => addToast('achievement', `¡Nivel ${newLevel} Alcanzado!`, '¡Sigue así!'), 500);
-        }
+    const badge = BADGES_DEF.find(b => b.id === badgeId);
+    if (!badge) return;
 
-        return {
-          ...currentProgress,
-          xp: newXP,
-          level: newLevel,
-          unlockedBadges: [...currentProgress.unlockedBadges, badgeId]
-        };
-      }
-      return currentProgress;
-    });
+    const newXP = current.xp + badge.xpReward;
+    const newLevel = computeLevelForXP(newXP, current.level);
+
+    const nextState: UserProgress = {
+      ...current,
+      xp: newXP,
+      level: newLevel,
+      unlockedBadges: [...current.unlockedBadges, badgeId]
+    };
+    progressRef.current = nextState;
+    setProgress(nextState);
+
+    addToast('achievement', `Logro Desbloqueado: ${badge.title}`, `+${badge.xpReward} XP`);
+    if (newLevel > current.level) {
+      setTimeout(() => addToast('achievement', `¡Nivel ${newLevel} Alcanzado!`, '¡Sigue así!'), 500);
+    }
   };
 
   const updateChallenge = (challengeId: string, increment = 1) => {
-    setProgress(prev => {
-      const newChallenges = prev.challenges.map(ch => {
-        if (ch.id === challengeId && !ch.completed) {
-          const newCurrent = Math.min(ch.current + increment, ch.target);
-          const isJustCompleted = newCurrent >= ch.target && !ch.completed;
-          
-          if (isJustCompleted) {
-            addToast('success', `Desafío Completado: ${ch.title}`, `+${ch.rewardXP} XP`);
-            // Add XP asynchronously to avoid state conflict loop
-            setTimeout(() => addXP(ch.rewardXP), 100);
-          }
-          
-          return { ...ch, current: newCurrent, completed: newCurrent >= ch.target };
+    if (!isEnabled) return;
+    const current = progressRef.current;
+    let completedChallenge: Challenge | null = null;
+
+    const newChallenges = current.challenges.map(ch => {
+      if (ch.id === challengeId && !ch.completed) {
+        const newCurrent = Math.min(ch.current + increment, ch.target);
+        const isJustCompleted = newCurrent >= ch.target && !ch.completed;
+        if (isJustCompleted) {
+          completedChallenge = ch;
         }
-        return ch;
-      });
-      return { ...prev, challenges: newChallenges };
+        return { ...ch, current: newCurrent, completed: newCurrent >= ch.target };
+      }
+      return ch;
     });
+
+    const nextState: UserProgress = { ...current, challenges: newChallenges };
+    progressRef.current = nextState;
+    setProgress(nextState);
+
+    if (completedChallenge) {
+      const ch = completedChallenge as Challenge;
+      addToast('success', `Desafío Completado: ${ch.title}`, `+${ch.rewardXP} XP`);
+      setTimeout(() => addXP(ch.rewardXP), 100);
+    }
   };
 
   const setAvatar = (iconName: string) => {
+    if (!isEnabled) return;
     setProgress(prev => ({ ...prev, avatarId: iconName }));
     addToast('info', 'Avatar actualizado', 'Tu perfil se ve genial.');
   };
@@ -200,35 +220,42 @@ export const useGamification = (role: string | null) => {
   // --- ACTION TRIGGERS ---
 
   const trackArtworkVisit = (artId: string) => {
-    if (!progress.readArtworks.includes(artId)) {
-      const newRead = [...progress.readArtworks, artId];
-      setProgress(prev => ({ ...prev, readArtworks: newRead }));
-      addXP(10); 
+    if (!isEnabled) return;
+    const current = progressRef.current;
+    if (!current.readArtworks.includes(artId)) {
+      const newRead = [...current.readArtworks, artId];
+      const nextState = { ...current, readArtworks: newRead };
+      progressRef.current = nextState;
+      setProgress(nextState);
+      addXP(10);
 
-      // Check Badges
       if (newRead.length === 3) unlockBadge('b1');
       if (newRead.length === 5) unlockBadge('b5');
       if (newRead.length === 20) unlockBadge('b6');
 
-      // Check Time Badge
       const hour = new Date().getHours();
       if (hour >= 22 || hour < 5) unlockBadge('b8');
     }
   };
 
   const trackSaveArtwork = (count: number) => {
-    setProgress(prev => ({ ...prev, savedCount: count }));
-    if (count === 2) unlockBadge('b2'); // Simplified check for demo (should check if romanic)
+    if (!isEnabled) return;
+    const nextState = { ...progressRef.current, savedCount: count };
+    progressRef.current = nextState;
+    setProgress(nextState);
+    if (count === 2) unlockBadge('b2');
     if (count === 5) unlockBadge('b4');
-    if (count === 3) unlockBadge('b9'); // Simplified check for modernism
+    if (count === 3) unlockBadge('b9');
   };
 
   const trackAiUsage = () => {
+    if (!isEnabled) return;
     unlockBadge('b3');
     updateChallenge('c2', 1);
   };
 
   const trackShare = () => {
+    if (!isEnabled) return;
     unlockBadge('b12');
   };
 
