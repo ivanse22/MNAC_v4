@@ -29,6 +29,7 @@ import {
   getArtworkContextualPrompts
 } from '../services/curatorialAiService';
 import CuratorialResponseBlock from '../components/CuratorialResponseBlock';
+import SlidingPillGroup from '../components/SlidingPillGroup';
 import { hapticService } from '../services/hapticService';
 
 interface AiSearchPageProps {
@@ -170,6 +171,7 @@ const AiSearchPage: React.FC<AiSearchPageProps> = ({
 
   // Mini-reproductor neuronal integrado
   const [playingArtId, setPlayingArtId] = useState<string | null>(null);
+  const [audioProgress, setAudioProgress] = useState(0);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
@@ -230,6 +232,7 @@ const AiSearchPage: React.FC<AiSearchPageProps> = ({
     if (playingArtId === artworkId) {
       previewAudioRef.current?.pause();
       setPlayingArtId(null);
+      setAudioProgress(0);
       return;
     }
 
@@ -240,9 +243,22 @@ const AiSearchPage: React.FC<AiSearchPageProps> = ({
     const audio = new Audio(getPreloadedAudioPath(artworkId, 'Aoede'));
     previewAudioRef.current = audio;
     setPlayingArtId(artworkId);
-    audio.onended = () => setPlayingArtId(null);
-    audio.onerror = () => setPlayingArtId(null);
-    audio.play().catch(() => setPlayingArtId(null));
+    setAudioProgress(0);
+    audio.ontimeupdate = () => {
+      if (audio.duration) setAudioProgress((audio.currentTime / audio.duration) * 100);
+    };
+    audio.onended = () => {
+      setPlayingArtId(null);
+      setAudioProgress(0);
+    };
+    audio.onerror = () => {
+      setPlayingArtId(null);
+      setAudioProgress(0);
+    };
+    audio.play().catch(() => {
+      setPlayingArtId(null);
+      setAudioProgress(0);
+    });
   };
 
   const handleSearch = async (textOverride?: string) => {
@@ -428,37 +444,32 @@ const AiSearchPage: React.FC<AiSearchPageProps> = ({
               </div>
             )}
 
-            {/* Selector de Modos de Exploración (cuando no hay obra fija) */}
+            {/* Selector de Modos de Exploración con Cápsula Deslizante (Item E) */}
             {!contextArtwork && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-2 mb-6">
-                {(Object.keys(INTENT_PROMPTS) as IntentMode[]).map((modeKey) => {
-                  const ModeIcon = INTENT_PROMPTS[modeKey].icon;
-                  const active = intentMode === modeKey;
-                  return (
-                    <button
-                      key={modeKey}
-                      type="button"
-                      onClick={() => {
-                        hapticService.light();
-                        setIntentMode(modeKey);
-                      }}
-                      className={`shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all active:scale-95 ${
-                        active
-                          ? 'bg-white text-black border-white'
-                          : 'bg-white/[0.04] text-mnac-textSecondary border-white/10 hover:text-white hover:border-white/25'
-                      }`}
-                    >
-                      <ModeIcon size={12} />
-                      {modeKey === 'all' && userRole === 'teacher' ? (
-                        <span className="flex items-center gap-1">
-                          <BookOpen size={11} /> Aula
-                        </span>
-                      ) : (
-                        INTENT_PROMPTS[modeKey].label
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="max-w-full mb-6">
+                <SlidingPillGroup<IntentMode>
+                  value={intentMode}
+                  onChange={setIntentMode}
+                  activeBgClassName="bg-white shadow-md"
+                  activeTextClassName="text-black"
+                  pillSize="sm"
+                  options={(Object.keys(INTENT_PROMPTS) as IntentMode[]).map((modeKey) => {
+                    const ModeIcon = INTENT_PROMPTS[modeKey].icon;
+                    return {
+                      id: modeKey,
+                      label:
+                        modeKey === 'all' && userRole === 'teacher' ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <BookOpen size={12} /> Aula
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5">
+                            <ModeIcon size={12} /> {INTENT_PROMPTS[modeKey].label}
+                          </span>
+                        )
+                    };
+                  })}
+                />
               </div>
             )}
           </div>
@@ -519,6 +530,7 @@ const AiSearchPage: React.FC<AiSearchPageProps> = ({
                       savedArtIds={savedArtIds}
                       onToggleSave={onToggleSave}
                       playingArtId={playingArtId}
+                      audioProgress={audioProgress}
                       onToggleAudioPreview={handleToggleAudioPreview}
                       onSelectFollowUp={(prompt) => handleSearch(prompt)}
                     />

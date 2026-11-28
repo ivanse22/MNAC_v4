@@ -21,6 +21,7 @@ import Footer from '../components/Footer';
 import { Link, useSearchParams } from 'react-router-dom';
 import PageTransition from '../components/PageTransition';
 import OptimizedImage from '../components/OptimizedImage';
+import SlidingPillGroup from '../components/SlidingPillGroup';
 import { hapticService } from '../services/hapticService';
 
 interface GalleryPageProps {
@@ -271,66 +272,69 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
               </button>
             </div>
 
-            {/* Always-Visible Horizontal Period Pills */}
+            {/* Always-Visible Horizontal Period Pills with Shared Sliding Indicator (Item E) */}
             <div
               ref={periodContainerRef}
-              className={`flex gap-2 overflow-x-auto no-scrollbar pb-1 ${
-                highlightPeriod ? 'ring-2 ring-mnac-accent rounded-full p-1' : ''
-              }`}
+              className={highlightPeriod ? 'ring-2 ring-mnac-accent rounded-full p-1' : ''}
             >
-              {periods.map((p) => (
-                <button
-                  key={p}
-                  onClick={() => {
-                    hapticService.light();
-                    setPeriodFilter(p);
-                  }}
-                  className={`shrink-0 px-4 py-2 rounded-full text-[10px] font-bold uppercase tracking-widest border active:scale-95 transition-all ${
-                    periodFilter === p
-                      ? 'bg-mnac-accent text-white border-mnac-accent shadow-lg'
-                      : 'bg-mnac-surface text-mnac-textSecondary border-white/10 hover:border-white/25 hover:text-white'
-                  }`}
-                >
-                  {p === 'All' ? 'Todos' : p}
-                </button>
-              ))}
+              <SlidingPillGroup<string>
+                value={periodFilter}
+                onChange={setPeriodFilter}
+                options={periods.map((p) => ({
+                  id: p,
+                  label: p === 'All' ? 'Todos' : p
+                }))}
+              />
             </div>
 
-            {/* Collapsible Artist & Tag Filters */}
-            {showExtraFilters && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 animate-fade-in">
-                <div className={`relative ${highlightArtist ? 'ring-2 ring-mnac-accent rounded-2xl' : ''}`}>
-                  <User size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
-                  <select
-                    ref={artistSelectRef}
-                    value={artistFilter}
-                    onChange={(e) => setArtistFilter(e.target.value)}
-                    className="w-full appearance-none bg-mnac-surface border border-white/10 rounded-2xl py-3 pl-10 pr-9 text-xs font-bold uppercase tracking-wider text-white focus:outline-none focus:border-mnac-accent"
-                  >
-                    <option value="All">Todos los Artistas</option>
-                    {artists.filter((a) => a !== 'All').map((a) => (
-                      <option key={a} value={a}>{a}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
-                </div>
+            {/* Smooth CSS Grid Accordion for Artist & Tag Filters (Item #5) */}
+            <div
+              style={{
+                gridTemplateRows: showExtraFilters ? '1fr' : '0fr',
+                opacity: showExtraFilters ? 1 : 0,
+                transition:
+                  'grid-template-rows 220ms var(--ease-out), opacity 180ms var(--ease-out)'
+              }}
+              className={`grid ${showExtraFilters ? 'pointer-events-auto' : 'pointer-events-none'}`}
+              aria-hidden={!showExtraFilters}
+            >
+              <div className="overflow-hidden">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className={`relative ${highlightArtist ? 'ring-2 ring-mnac-accent rounded-2xl' : ''}`}>
+                    <User size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
+                    <select
+                      ref={artistSelectRef}
+                      value={artistFilter}
+                      onChange={(e) => setArtistFilter(e.target.value)}
+                      tabIndex={showExtraFilters ? 0 : -1}
+                      className="w-full appearance-none bg-mnac-surface border border-white/10 rounded-2xl py-3 pl-10 pr-9 text-xs font-bold uppercase tracking-wider text-white focus:outline-none focus:border-mnac-accent"
+                    >
+                      <option value="All">Todos los Artistas</option>
+                      {artists.filter((a) => a !== 'All').map((a) => (
+                        <option key={a} value={a}>{a}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
+                  </div>
 
-                <div className="relative">
-                  <Tag size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
-                  <select
-                    value={tagFilter}
-                    onChange={(e) => setTagFilter(e.target.value)}
-                    className="w-full appearance-none bg-mnac-surface border border-white/10 rounded-2xl py-3 pl-10 pr-9 text-xs font-bold uppercase tracking-wider text-white focus:outline-none focus:border-mnac-accent"
-                  >
-                    <option value="All">Todas las Temáticas</option>
-                    {tags.filter((t) => t !== 'All').map((t) => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
+                  <div className="relative">
+                    <Tag size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
+                    <select
+                      value={tagFilter}
+                      onChange={(e) => setTagFilter(e.target.value)}
+                      tabIndex={showExtraFilters ? 0 : -1}
+                      className="w-full appearance-none bg-mnac-surface border border-white/10 rounded-2xl py-3 pl-10 pr-9 text-xs font-bold uppercase tracking-wider text-white focus:outline-none focus:border-mnac-accent"
+                    >
+                      <option value="All">Todas las Temáticas</option>
+                      {tags.filter((t) => t !== 'All').map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
+                  </div>
                 </div>
               </div>
-            )}
+            </div>
           </div>
         </div>
 

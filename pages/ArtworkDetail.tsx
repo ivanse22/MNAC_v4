@@ -13,14 +13,14 @@ import {
   Loader2,
   Sparkles,
   BookOpen,
-  ArrowRight,
-  Volume2
+  ArrowRight
 } from 'lucide-react';
 import { UserRole } from '../types';
 import { ARTWORKS_DATA } from '../data/artworks';
 import Footer from '../components/Footer';
 import { generateTourScript, textToSpeech, getPreloadedAudioPath } from '../services/geminiService';
 import OptimizedImage from '../components/OptimizedImage';
+import ArtworkDeepZoom from '../components/ArtworkDeepZoom';
 import { hapticService } from '../services/hapticService';
 
 interface ArtworkDetailProps {
@@ -255,22 +255,13 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
       <div className="pt-28 md:pt-32 pb-10 px-5 sm:px-6 md:px-12 max-w-[1920px] mx-auto">
         <div className="flex flex-col lg:flex-row gap-8 lg:gap-16 items-start">
           
-          {/* IMAGE COLUMN */}
+          {/* IMAGE COLUMN WITH DEEP-ZOOM LOUPE */}
           <div className="w-full lg:w-1/2">
-            <div className="relative overflow-hidden bg-mnac-surface shadow-2xl rounded-2xl border border-white/10">
-              <OptimizedImage
-                src={artwork.imageUrl}
-                alt={artwork.title}
-                priority={true}
-                aspectRatio="aspect-[4/5] sm:aspect-auto"
-                className="max-h-[65vh] lg:max-h-[78vh] w-full mx-auto"
-              />
-              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between pointer-events-none">
-                <span className="px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/10 text-[10px] font-bold uppercase tracking-widest text-white">
-                  {artwork.period} · {artwork.year}
-                </span>
-              </div>
-            </div>
+            <ArtworkDeepZoom
+              src={artwork.imageUrl}
+              alt={artwork.title}
+              badgeText={`${artwork.period} · ${artwork.year}`}
+            />
           </div>
 
           {/* TEXT & CONTROLS COLUMN */}
@@ -333,16 +324,20 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
               {activeDescription}
             </p>
 
-            {/* Active Audio Indicator */}
+            {/* Active Audio Indicator with Organic Voice Waveform */}
             {isAudioPlaying && (
-              <div className="mb-6 p-3.5 rounded-2xl bg-mnac-accent/15 border border-mnac-accent/35 flex items-center justify-between">
+              <div className="mb-6 p-3.5 rounded-2xl bg-mnac-accent/15 border border-mnac-accent/35 flex items-center justify-between animate-crossfade">
                 <div className="flex items-center gap-3">
-                  <Volume2 size={18} className="text-mnac-accent animate-pulse" />
-                  <span className="text-xs font-semibold text-white">Reproduciendo audioguía...</span>
+                  <div className="flex items-end gap-[2.5px] h-3.5 px-1" aria-hidden="true">
+                    <span className="w-[3px] h-full rounded-full bg-mnac-accent mnac-eq-bar-1" />
+                    <span className="w-[3px] h-full rounded-full bg-mnac-accent mnac-eq-bar-2" />
+                    <span className="w-[3px] h-full rounded-full bg-mnac-accent mnac-eq-bar-3" />
+                  </div>
+                  <span className="text-xs font-semibold text-white">Reproduciendo audioguía neuronal...</span>
                 </div>
                 <button
                   onClick={handlePrimaryAction}
-                  className="text-[10px] font-bold uppercase tracking-widest text-mnac-accent"
+                  className="text-[10px] font-bold uppercase tracking-widest text-mnac-accent active:scale-95 transition-transform"
                 >
                   Pausar
                 </button>
@@ -365,17 +360,30 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
             <div className="flex flex-col sm:flex-row gap-3 pt-6 border-t border-white/10">
               <button
                 onClick={handlePrimaryAction}
-                className="bg-mnac-accent text-white hover:opacity-90 active:scale-95 px-7 py-4 text-xs font-bold uppercase tracking-widest transition-all shadow-lg flex items-center justify-center gap-3 rounded-full"
+                className="bg-mnac-accent text-white hover:opacity-90 active:scale-95 px-7 py-4 text-xs font-bold uppercase tracking-widest transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg flex items-center justify-center gap-3 rounded-full"
               >
-                {isGeneratingAudio ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : isAudioPlaying ? (
-                  <Pause size={16} />
-                ) : userRole === 'teacher' ? (
-                  <PlusCircle size={16} />
-                ) : (
-                  <Headphones size={16} />
-                )}
+                <span className="relative w-4 h-4 flex items-center justify-center">
+                  {isGeneratingAudio ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : userRole === 'teacher' ? (
+                    <PlusCircle size={16} />
+                  ) : (
+                    <>
+                      <Pause
+                        size={16}
+                        className={`absolute transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                          isAudioPlaying ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                        }`}
+                      />
+                      <Headphones
+                        size={16}
+                        className={`absolute transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                          isAudioPlaying ? 'opacity-0 scale-75' : 'opacity-100 scale-100'
+                        }`}
+                      />
+                    </>
+                  )}
+                </span>
                 {userRole === 'teacher'
                   ? isSaved
                     ? 'Obra en tu Guía'

@@ -45,15 +45,28 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Montaje retenido para animar salida simétrica (Item #1)
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isVisible, setIsVisible] = useState(false);
+
   const [messages, setMessages] = useState<PalauMessage[]>(() => loadPalauThread());
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [playingArtId, setPlayingArtId] = useState<string | null>(null);
+  const [audioProgress, setAudioProgress] = useState(0);
+
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startY: number;
+    startTime: number;
+    currentDy: number;
+  }>({ active: false, startY: 0, startTime: 0, currentDy: 0 });
 
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Detectar automáticamente si el usuario está en /artwork/:id o si viene override desde TourPlayer
   const detectedArtworkId = useMemo(() => {
     if (contextArtworkIdOverride) return contextArtworkIdOverride;
     const match = location.pathname.match(/^\/artwork\/([^/]+)/);
@@ -73,24 +86,97 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setShouldRender(true);
       setMessages(loadPalauThread());
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (sheetRef.current) sheetRef.current.style.transform = '';
+          if (backdropRef.current) backdropRef.current.style.opacity = '';
+          setIsVisible(true);
+        });
+      });
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 150);
+      }, 160);
+      return () => cancelAnimationFrame(raf);
     } else {
       previewAudioRef.current?.pause();
       setPlayingArtId(null);
+      setAudioProgress(0);
+      setIsVisible(false);
+      const timer = window.setTimeout(() => setShouldRender(false), 270);
+      return () => window.clearTimeout(timer);
     }
   }, [isOpen]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isLoading]);
+    if (isOpen) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, isLoading, isOpen]);
+
+  // --- GESTO DIRECTO 1:1 EN ASA Y CABECERA DEL CAJÓN (SIN RE-RENDER POR FRAME) ---
+  const handleSheetTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button, input, a')) return;
+    dragStateRef.current = {
+      active: true,
+      startY: e.touches[0].clientY,
+      startTime: performance.now(),
+      currentDy: 0
+    };
+    if (sheetRef.current) sheetRef.current.style.transition = 'none';
+    if (backdropRef.current) backdropRef.current.style.transition = 'none';
+  };
+
+  const handleSheetTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current.active) return;
+    const rawDy = e.touches[0].clientY - dragStateRef.current.startY;
+    // Resistencia elástica al estirar hacia arriba, seguimiento 1:1 hacia abajo
+    const dy = rawDy < 0 ? rawDy * 0.18 : rawDy;
+    dragStateRef.current.currentDy = dy;
+
+    if (sheetRef.current) {
+      sheetRef.current.style.transform = `translate3d(0, ${dy}px, 0)`;
+    }
+    if (backdropRef.current && dy >= 0) {
+      const sheetHeight = sheetRef.current?.offsetHeight || 500;
+      const ratio = Math.max(0, Math.min(1, 1 - dy / sheetHeight));
+      backdropRef.current.style.opacity = String(ratio);
+    }
+  };
+
+  const handleSheetTouchEnd = () => {
+    if (!dragStateRef.current.active) return;
+    dragStateRef.current.active = false;
+
+    const dy = dragStateRef.current.currentDy;
+    const elapsed = Math.max(1, performance.now() - dragStateRef.current.startTime);
+    const velocity = dy / elapsed; // px/ms
+
+    if (sheetRef.current) {
+      sheetRef.current.style.transition = 'transform 260ms var(--ease-drawer), opacity 200ms var(--ease-out)';
+    }
+    if (backdropRef.current) {
+      backdropRef.current.style.transition = 'opacity 220ms var(--ease-out)';
+    }
+
+    if (dy > 85 || velocity > 0.45) {
+      hapticService.light();
+      if (sheetRef.current) sheetRef.current.style.transform = 'translate3d(0, 100%, 0)';
+      if (backdropRef.current) backdropRef.current.style.opacity = '0';
+      onClose();
+    } else {
+      // Snap-back rápido
+      if (sheetRef.current) sheetRef.current.style.transform = '';
+      if (backdropRef.current) backdropRef.current.style.opacity = '';
+    }
+  };
 
   const handleToggleAudioPreview = (artworkId: string) => {
     if (playingArtId === artworkId) {
       previewAudioRef.current?.pause();
       setPlayingArtId(null);
+      setAudioProgress(0);
       return;
     }
 
@@ -98,9 +184,22 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
     const audio = new Audio(getPreloadedAudioPath(artworkId, 'Aoede'));
     previewAudioRef.current = audio;
     setPlayingArtId(artworkId);
-    audio.onended = () => setPlayingArtId(null);
-    audio.onerror = () => setPlayingArtId(null);
-    audio.play().catch(() => setPlayingArtId(null));
+    setAudioProgress(0);
+    audio.ontimeupdate = () => {
+      if (audio.duration) setAudioProgress((audio.currentTime / audio.duration) * 100);
+    };
+    audio.onended = () => {
+      setPlayingArtId(null);
+      setAudioProgress(0);
+    };
+    audio.onerror = () => {
+      setPlayingArtId(null);
+      setAudioProgress(0);
+    };
+    audio.play().catch(() => {
+      setPlayingArtId(null);
+      setAudioProgress(0);
+    });
   };
 
   const sendPrompt = async (promptText: string) => {
@@ -110,6 +209,7 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
     hapticService.light();
     previewAudioRef.current?.pause();
     setPlayingArtId(null);
+    setAudioProgress(0);
 
     const userMsg: PalauMessage = {
       id: `u-${Date.now()}`,
@@ -173,6 +273,7 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
     hapticService.light();
     previewAudioRef.current?.pause();
     setPlayingArtId(null);
+    setAudioProgress(0);
     clearPalauThread();
     setMessages([]);
   };
@@ -195,85 +296,108 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
     ];
   }, [activeArtwork, userRole, location.pathname]);
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-end md:items-center justify-center md:p-6">
-      {/* Backdrop oscuro editorial */}
+    <div
+      className={`fixed inset-0 z-[120] flex items-end md:items-center justify-center md:p-6 ${
+        isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
+    >
+      {/* Backdrop oscuro vinculado */}
       <div
-        className="absolute inset-0 bg-black/75 backdrop-blur-md animate-fade-in"
+        ref={backdropRef}
+        className={`absolute inset-0 bg-black/75 backdrop-blur-md transition-opacity duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] ${
+          isVisible ? 'opacity-100' : 'opacity-0'
+        }`}
         onClick={onClose}
       />
 
-      {/* Cajón Rápido (Bottom Sheet en móvil · Panel centrado en desktop) */}
+      {/* Cajón Rápido con curva Vaul (--ease-drawer) en móvil y escala sutil en desktop */}
       <div
-        className="relative w-full h-[84dvh] md:h-[78vh] md:max-w-[540px] bg-mnac-bg text-mnac-textPrimary rounded-t-3xl md:rounded-3xl border-t md:border border-white/15 shadow-[0_-20px_60px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden animate-modal-in"
+        ref={sheetRef}
+        style={{
+          transition: isVisible
+            ? 'transform 360ms var(--ease-drawer), opacity 220ms var(--ease-out)'
+            : 'transform 260ms var(--ease-drawer), opacity 180ms var(--ease-out)'
+        }}
+        className={`relative w-full h-[84dvh] md:h-[78vh] md:max-w-[540px] bg-mnac-bg text-mnac-textPrimary rounded-t-3xl md:rounded-3xl border-t md:border border-white/15 shadow-[0_-20px_60px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden will-change-transform ${
+          isVisible
+            ? 'translate-y-0 md:scale-100 opacity-100'
+            : 'translate-y-full md:translate-y-3 md:scale-[0.97] md:opacity-0'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Asa táctil superior (móvil) */}
-        <div className="md:hidden pt-2.5 pb-1 flex justify-center bg-mnac-surface/90">
-          <div className="w-10 h-1 rounded-full bg-white/20" />
-        </div>
-
-        {/* Cabecera Compacta */}
-        <div className="px-5 py-3.5 bg-mnac-surface/90 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-mnac-accent text-white flex items-center justify-center shrink-0 shadow-md">
-              <Sparkles size={16} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="font-serif italic text-lg text-white leading-none">
-                  {userRole === 'teacher' ? 'Curator AI' : 'Palau'}
-                </h3>
-                <span className="text-[9px] font-bold uppercase tracking-widest text-mnac-gold">
-                  Cajón Rápido
-                </span>
-              </div>
-              <p className="text-[11px] text-mnac-textSecondary truncate mt-0.5">
-                {activeArtwork
-                  ? `En sala: ${activeArtwork.title} (${ARTWORK_LOCATIONS[activeArtwork.id]?.roomCode || activeArtwork.period})`
-                  : 'Consulta rápida sin salir de tu pantalla'}
-              </p>
-            </div>
+        {/* Zona de Arrastre (Asa + Cabecera) */}
+        <div
+          onTouchStart={handleSheetTouchStart}
+          onTouchMove={handleSheetTouchMove}
+          onTouchEnd={handleSheetTouchEnd}
+          style={{ touchAction: 'none' }}
+          className="bg-mnac-surface/90 border-b border-white/10 shrink-0 cursor-grab active:cursor-grabbing"
+        >
+          <div className="md:hidden pt-2.5 pb-1 flex justify-center">
+            <div className="w-10 h-1 rounded-full bg-white/25" />
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {messages.length > 0 && (
+          <div className="px-5 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-mnac-accent text-white flex items-center justify-center shrink-0 shadow-md">
+                <Sparkles size={16} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-serif italic text-lg text-white leading-none">
+                    {userRole === 'teacher' ? 'Curator AI' : 'Palau'}
+                  </h3>
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-mnac-gold">
+                    Cajón Rápido
+                  </span>
+                </div>
+                <p className="text-[11px] text-mnac-textSecondary truncate mt-0.5">
+                  {activeArtwork
+                    ? `En sala: ${activeArtwork.title} (${ARTWORK_LOCATIONS[activeArtwork.id]?.roomCode || activeArtwork.period})`
+                    : 'Desliza hacia abajo para cerrar'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  title="Limpiar conversación"
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
+                >
+                  <RotateCcw size={15} />
+                </button>
+              )}
+              {location.pathname !== '/collection/ai-search' && (
+                <button
+                  type="button"
+                  onClick={handleExpandToFullSearch}
+                  title="Expandir en Buscador IA completo"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-mnac-secondary hover:text-white active:scale-95 transition-all"
+                >
+                  <span className="hidden sm:inline">Estudio</span>
+                  <Maximize2 size={13} />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleReset}
-                title="Limpiar conversación"
-                className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-mnac-textSecondary hover:text-white active:scale-95 transition-all"
+                onClick={onClose}
+                aria-label="Cerrar cajón"
+                className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
               >
-                <RotateCcw size={15} />
+                <X size={18} />
               </button>
-            )}
-            {location.pathname !== '/collection/ai-search' && (
-              <button
-                type="button"
-                onClick={handleExpandToFullSearch}
-                title="Expandir en Buscador IA completo"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-wider text-mnac-secondary hover:text-white active:scale-95 transition-all"
-              >
-                <span className="hidden sm:inline">Estudio</span>
-                <Maximize2 size={13} />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar cajón"
-              className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-mnac-textSecondary hover:text-white active:scale-95 transition-all"
-            >
-              <X size={18} />
-            </button>
+            </div>
           </div>
         </div>
 
         {/* Cuerpo de Conversación / Sugerencias Contextuales */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-5 scrollbar-hide">
-          {/* Tarjeta de Contexto Activo si estamos viendo una obra */}
           {activeArtwork && (
             <div className="p-3 rounded-2xl bg-mnac-surface border border-white/10 flex items-center gap-3">
               <img
@@ -295,7 +419,6 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
             </div>
           )}
 
-          {/* Bienvenida y preguntas de 1 toque cuando aún no hay mensajes */}
           {messages.length === 0 && !isLoading && (
             <div className="space-y-3 pt-1">
               <p className="text-xs sm:text-sm text-mnac-textSecondary leading-relaxed">
@@ -309,7 +432,7 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
                     key={idx}
                     type="button"
                     onClick={() => sendPrompt(prompt)}
-                    className="text-left p-3 rounded-xl bg-mnac-surface/80 hover:bg-mnac-surface border border-white/10 hover:border-white/25 text-xs sm:text-sm text-mnac-secondary hover:text-white transition-all active:scale-[0.99]"
+                    className="text-left p-3 rounded-xl bg-mnac-surface/80 hover:bg-mnac-surface border border-white/10 hover:border-white/25 text-xs sm:text-sm text-mnac-secondary hover:text-white transition-[color,border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98]"
                   >
                     {prompt}
                   </button>
@@ -318,11 +441,10 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
             </div>
           )}
 
-          {/* Hilo de Mensajes */}
           {messages.map((msg) => (
             <div
               key={msg.id}
-              className={`flex w-full ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              className={`flex w-full animate-crossfade ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               {msg.role === 'user' ? (
                 <div className="flex items-center gap-2 max-w-[85%] flex-row-reverse">
@@ -341,6 +463,7 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
                     savedArtIds={savedArtIds}
                     onToggleSave={onToggleSave}
                     playingArtId={playingArtId}
+                    audioProgress={audioProgress}
                     onToggleAudioPreview={handleToggleAudioPreview}
                     onSelectFollowUp={(prompt) => sendPrompt(prompt)}
                     onNavigateAway={onClose}
@@ -351,7 +474,7 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
           ))}
 
           {isLoading && (
-            <div className="p-4 rounded-2xl bg-mnac-surface/80 border border-white/10 flex items-center gap-2.5 text-xs text-mnac-secondary">
+            <div className="p-4 rounded-2xl bg-mnac-surface/80 border border-white/10 flex items-center gap-2.5 text-xs text-mnac-secondary animate-crossfade">
               <Loader2 size={15} className="animate-spin text-mnac-accent" />
               <span>Consultando catálogo del MNAC...</span>
             </div>
@@ -379,7 +502,7 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
               type="submit"
               disabled={!inputValue.trim() || isLoading}
               aria-label="Enviar consulta"
-              className="absolute right-1.5 w-9 h-9 rounded-full bg-mnac-accent text-white flex items-center justify-center disabled:opacity-40 active:scale-95 transition-all"
+              className="absolute right-1.5 w-9 h-9 rounded-full bg-mnac-accent text-white flex items-center justify-center disabled:opacity-40 active:scale-90 transition-transform duration-150"
             >
               <Send size={15} />
             </button>

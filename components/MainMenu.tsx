@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ArrowRight, X, ChevronDown, Sparkles, MapPin, Clock, Calendar, Search, SlidersHorizontal, User, Star } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IMAGES } from '../data/images';
@@ -58,9 +58,25 @@ const MENU_ITEMS = [
 const MainMenu: React.FC<MainMenuProps> = ({ isOpen, onClose }) => {
   const [hoveredImage, setHoveredImage] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isActive, setIsActive] = useState(false);
   const navigate = useNavigate();
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setIsActive(true));
+      });
+      return () => cancelAnimationFrame(raf);
+    } else {
+      setIsActive(false);
+      const timer = window.setTimeout(() => setShouldRender(false), 210);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen]);
+
+  if (!shouldRender) return null;
 
   const toggleExpand = (id: string, hasSubItems: boolean, path: string, image: string) => {
     if (!hasSubItems) {
@@ -77,7 +93,11 @@ const MainMenu: React.FC<MainMenuProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[200] bg-mnac-bg text-mnac-secondary flex animate-fade-in overflow-hidden font-sans">
+    <div
+      className={`fixed inset-0 z-[200] bg-mnac-bg text-mnac-secondary flex overflow-hidden font-sans transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+        isActive ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-[0.985] pointer-events-none'
+      }`}
+    >
       
       {/* CAPA DE FONDO: Imagen Hover */}
       <div 

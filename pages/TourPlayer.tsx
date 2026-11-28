@@ -130,6 +130,26 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const [isGeneratingScript, setIsGeneratingScript] = useState(true);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+
+  // Retener montaje del popover Narrador & Velocidad para salida simétrica (Item #6)
+  const [renderVoicePopover, setRenderVoicePopover] = useState(false);
+  const [voicePopoverActive, setVoicePopoverActive] = useState(false);
+
+  useEffect(() => {
+    if (showVoiceSettings) {
+      setRenderVoicePopover(true);
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setVoicePopoverActive(true));
+      });
+      return () => cancelAnimationFrame(raf);
+    } else {
+      setVoicePopoverActive(false);
+      const timer = window.setTimeout(() => setRenderVoicePopover(false), 150);
+      return () => window.clearTimeout(timer);
+    }
+  }, [showVoiceSettings]);
 
   // Map view state
   const [mapLevel, setMapLevel] = useState<0 | 1>(0);
@@ -137,6 +157,16 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const [mapPan, setMapPan] = useState({ x: 0, y: 0 });
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const scrubberRef = useRef<HTMLDivElement | null>(null);
+  const artworkStageRef = useRef<HTMLDivElement | null>(null);
+  const swipeRef = useRef<{
+    active: boolean;
+    lockedAxis: 'none' | 'x' | 'y';
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastDx: number;
+  }>({ active: false, lockedAxis: 'none', startX: 0, startY: 0, startTime: 0, lastDx: 0 });
   const scriptCacheRef = useRef<Map<string, string>>(new Map());
   const speechTimerRef = useRef<number | null>(null);
   const usingSpeechFallbackRef = useRef(false);
@@ -346,8 +376,89 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
 
   const handleTimeUpdate = () => {
     if (audioRef.current && audioRef.current.duration) {
-      const p = (audioRef.current.currentTime / audioRef.current.duration) * 100;
-      setProgress(p || 0);
+      setAudioDuration(audioRef.current.duration);
+      if (!isScrubbing) {
+        const p = (audioRef.current.currentTime / audioRef.current.duration) * 100;
+        setProgress(p || 0);
+      }
+    }
+  };
+
+  const formatSeconds = (secs: number) => {
+    if (!Number.isFinite(secs) || secs < 0) return '0:00';
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const seekAtClientX = (clientX: number) => {
+    const bar = scrubberRef.current;
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    setProgress(ratio * 100);
+    if (audioRef.current && audioRef.current.duration) {
+      audioRef.current.currentTime = ratio * audioRef.current.duration;
+    }
+  };
+
+  // --- SWIPE HORIZONTAL 1:1 ENTRE PARADAS EN MODO OBRA (Item B) ---
+  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1 || (e.target as HTMLElement).closest('button, a')) return;
+    swipeRef.current = {
+      active: true,
+      lockedAxis: 'none',
+      startX: e.touches[0].clientX,
+      startY: e.touches[0].clientY,
+      startTime: performance.now(),
+      lastDx: 0
+    };
+    if (artworkStageRef.current) {
+      artworkStageRef.current.style.transition = 'none';
+    }
+  };
+
+  const handleStageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!swipeRef.current.active || e.touches.length !== 1 || !currentTour) return;
+    const dx = e.touches[0].clientX - swipeRef.current.startX;
+    const dy = e.touches[0].clientY - swipeRef.current.startY;
+
+    if (swipeRef.current.lockedAxis === 'none') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      swipeRef.current.lockedAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    }
+
+    if (swipeRef.current.lockedAxis !== 'x') return;
+
+    const atFirst = currentStopIndex === 0 && dx > 0;
+    const atLast = currentStopIndex === currentTour.stops.length - 1 && dx < 0;
+    const effectiveDx = atFirst || atLast ? dx * 0.18 : dx;
+    swipeRef.current.lastDx = dx;
+
+    if (artworkStageRef.current) {
+      artworkStageRef.current.style.transform = `translate3d(${effectiveDx}px, 0, 0)`;
+    }
+  };
+
+  const handleStageTouchEnd = () => {
+    if (!swipeRef.current.active || !currentTour) return;
+    const { lockedAxis, lastDx, startTime } = swipeRef.current;
+    swipeRef.current.active = false;
+
+    if (artworkStageRef.current) {
+      artworkStageRef.current.style.transition = 'transform 220ms var(--ease-out)';
+      artworkStageRef.current.style.transform = 'translate3d(0, 0, 0)';
+    }
+
+    if (lockedAxis !== 'x') return;
+
+    const elapsed = Math.max(1, performance.now() - startTime);
+    const velocity = lastDx / elapsed; // px/ms
+
+    if ((lastDx < -65 || velocity < -0.4) && currentStopIndex < currentTour.stops.length - 1) {
+      handleNext();
+    } else if ((lastDx > 65 || velocity > 0.4) && currentStopIndex > 0) {
+      handlePrev();
     }
   };
 
@@ -412,21 +523,25 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
         <audio
           ref={audioRef}
           src={audioUrl}
+          onLoadedMetadata={() => {
+            if (audioRef.current?.duration) setAudioDuration(audioRef.current.duration);
+          }}
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleAudioEnded}
         />
       )}
 
-      {/* BACKGROUND ARTWORK (VISIBLE IN ARTWORK MODE) */}
+      {/* BACKGROUND ARTWORK WITH KEYED CROSSFADE (Item #3) */}
       <div
         className={`absolute inset-0 z-0 transition-opacity duration-300 ${
           viewMode === 'artwork' ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
         <img
+          key={currentArtwork.id}
           src={currentArtwork.imageUrl}
           alt={currentArtwork.title}
-          className="w-full h-full object-cover opacity-55 transition-opacity duration-700"
+          className="w-full h-full object-cover opacity-55 animate-crossfade"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-mnac-bg via-mnac-bg/45 to-black/50" />
       </div>
@@ -484,10 +599,20 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
         </button>
       </div>
 
-      {/* MIDDLE AREA: SWITCHES CLEANLY BETWEEN ARTWORK & INTERACTIVE ROUTE MAP */}
+      {/* MIDDLE AREA: SWITCHES CLEANLY BETWEEN ARTWORK (WITH 1:1 SWIPE) & INTERACTIVE ROUTE MAP */}
       {viewMode === 'artwork' ? (
-        <div className="flex-1 relative z-10 flex flex-col justify-end pb-6 px-5 sm:px-8 md:px-16">
-          <div className="max-w-4xl mx-auto w-full animate-crossfade">
+        <div
+          onTouchStart={handleStageTouchStart}
+          onTouchMove={handleStageTouchMove}
+          onTouchEnd={handleStageTouchEnd}
+          style={{ touchAction: 'pan-y' }}
+          className="flex-1 relative z-10 flex flex-col justify-end pb-6 px-5 sm:px-8 md:px-16 overflow-hidden select-none"
+        >
+          <div
+            ref={artworkStageRef}
+            key={currentArtwork.id}
+            className="max-w-4xl mx-auto w-full animate-crossfade will-change-transform"
+          >
             {currentLocation && (
               <button
                 onClick={() => {
@@ -607,21 +732,60 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
 
       {/* BOTTOM AUDIO PLAYER DOCK */}
       <div className="relative z-20 bg-mnac-surface/95 backdrop-blur-xl border-t border-white/10 px-5 pb-safe pt-5 md:px-12 rounded-t-2xl shadow-[0_-16px_40px_rgba(0,0,0,0.5)]">
-        {/* Progress Bar */}
+        {/* Magnetic Audio Scrubber with 36px Hitbox & Live Time Pill (Item C) */}
         <div
-          className="absolute top-0 left-0 w-full h-1.5 bg-white/10 cursor-pointer group"
-          onClick={(e) => {
-            if (audioRef.current && audioRef.current.duration) {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const percent = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-              audioRef.current.currentTime = percent * audioRef.current.duration;
-            }
+          ref={scrubberRef}
+          style={{ touchAction: 'none' }}
+          onPointerDown={(e) => {
+            if (!audioDuration) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            hapticService.light();
+            setIsScrubbing(true);
+            seekAtClientX(e.clientX);
           }}
+          onPointerMove={(e) => {
+            if (!isScrubbing) return;
+            seekAtClientX(e.clientX);
+          }}
+          onPointerUp={(e) => {
+            if (!isScrubbing) return;
+            e.currentTarget.releasePointerCapture(e.pointerId);
+            setIsScrubbing(false);
+          }}
+          onPointerCancel={() => setIsScrubbing(false)}
+          className="absolute -top-4 left-0 w-full h-9 flex items-center cursor-pointer group z-30"
         >
+          {/* Floating Live Time Pill while scrubbing */}
+          {isScrubbing && audioDuration > 0 && (
+            <div
+              style={{
+                left: `${Math.max(8, Math.min(92, progress))}%`
+              }}
+              className="absolute -top-7 -translate-x-1/2 px-2.5 py-1 rounded-full bg-black/90 border border-white/15 text-[10px] font-mono font-bold text-white tabular-nums shadow-xl pointer-events-none whitespace-nowrap"
+            >
+              {formatSeconds((progress / 100) * audioDuration)} / {formatSeconds(audioDuration)}
+            </div>
+          )}
+
           <div
-            className="h-full bg-mnac-accent transition-[width] duration-150 ease-linear relative"
-            style={{ width: `${progress}%` }}
-          />
+            className={`w-full bg-white/12 relative transition-[height] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+              isScrubbing ? 'h-2.5' : 'h-1.5 group-hover:h-2'
+            }`}
+          >
+            <div
+              className="h-full bg-mnac-accent relative"
+              style={{
+                width: `${progress}%`,
+                transition: isScrubbing ? 'none' : 'width 150ms linear'
+              }}
+            >
+              <span
+                className={`absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-md transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                  isScrubbing ? 'scale-110' : 'scale-0 group-hover:scale-100'
+                }`}
+              />
+            </div>
+          </div>
         </div>
 
         <div className="max-w-4xl mx-auto pb-3">
@@ -634,7 +798,8 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
               </div>
             ) : (
               <p
-                className={`text-center text-mnac-textPrimary/90 leading-relaxed font-light max-w-2xl mx-auto ${
+                key={currentArtwork.id}
+                className={`text-center text-mnac-textPrimary/90 leading-relaxed font-light max-w-2xl mx-auto animate-crossfade ${
                   viewMode === 'map' ? 'text-xs line-clamp-2' : 'text-sm md:text-base line-clamp-3 md:line-clamp-none'
                 }`}
               >
@@ -643,9 +808,21 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             )}
           </div>
 
-          {/* Voice & Speed Popover */}
-          {showVoiceSettings && (
-            <div className="mb-4 p-3.5 rounded-2xl bg-mnac-bg border border-white/10 space-y-3 animate-modal-in">
+          {/* Voice & Speed Popover Anchored to Bottom-Right Trigger (Item #6) */}
+          {renderVoicePopover && (
+            <div
+              style={{
+                transformOrigin: 'bottom right',
+                transition: voicePopoverActive
+                  ? 'transform 180ms var(--ease-out), opacity 180ms var(--ease-out)'
+                  : 'transform 140ms var(--ease-out), opacity 140ms var(--ease-out)'
+              }}
+              className={`mb-4 p-3.5 rounded-2xl bg-mnac-bg border border-white/10 space-y-3 ${
+                voicePopoverActive
+                  ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
+                  : 'opacity-0 scale-[0.96] translate-y-1.5 pointer-events-none'
+              }`}
+            >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-mnac-textSecondary">
                   Narrador & Velocidad
@@ -658,7 +835,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                         hapticService.light();
                         setPlaybackSpeed(spd);
                       }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums border ${
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums border active:scale-95 transition-all ${
                         playbackSpeed === spd
                           ? 'bg-mnac-accent text-white border-mnac-accent'
                           : 'bg-mnac-surface text-mnac-textSecondary border-white/10'
@@ -678,7 +855,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                       hapticService.light();
                       setSelectedVoice(v.id);
                     }}
-                    className={`p-2.5 rounded-xl border text-left transition-colors ${
+                    className={`p-2.5 rounded-xl border text-left active:scale-[0.98] transition-all ${
                       selectedVoice === v.id
                         ? 'bg-mnac-accent/15 border-mnac-accent text-white'
                         : 'bg-mnac-surface border-white/10 text-mnac-textSecondary hover:text-white'
@@ -692,13 +869,13 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             </div>
           )}
 
-          {/* Main Playback Controls */}
+          {/* Main Playback Controls with Morphing Play/Pause */}
           <div className="flex items-center justify-center gap-8 md:gap-12">
             <button
               onClick={handlePrev}
               disabled={currentStopIndex === 0}
               aria-label="Parada anterior"
-              className="w-11 h-11 flex items-center justify-center text-mnac-textSecondary hover:text-white disabled:opacity-30 transition-colors active:scale-90"
+              className="w-11 h-11 flex items-center justify-center text-mnac-textSecondary hover:text-white disabled:opacity-30 transition-[color,transform] duration-150 active:scale-90"
             >
               <SkipBack size={26} />
             </button>
@@ -707,14 +884,27 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
               onClick={togglePlay}
               disabled={isGeneratingScript || isGeneratingAudio}
               aria-label={isPlaying ? 'Pausar audioguía' : 'Reproducir audioguía'}
-              className="w-16 h-16 bg-mnac-accent text-white rounded-full flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg disabled:opacity-50 active:scale-[0.94]"
+              className="relative w-16 h-16 bg-mnac-accent text-white rounded-full flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg disabled:opacity-50 active:scale-[0.94]"
             >
               {isGeneratingAudio ? (
                 <Loader2 size={28} className="animate-spin text-white" />
-              ) : isPlaying ? (
-                <Pause size={28} fill="currentColor" />
               ) : (
-                <Play size={28} fill="currentColor" className="ml-0.5" />
+                <>
+                  <Pause
+                    size={28}
+                    fill="currentColor"
+                    className={`absolute transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                      isPlaying ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                    }`}
+                  />
+                  <Play
+                    size={28}
+                    fill="currentColor"
+                    className={`absolute ml-0.5 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                      isPlaying ? 'opacity-0 scale-75' : 'opacity-100 scale-100'
+                    }`}
+                  />
+                </>
               )}
             </button>
 

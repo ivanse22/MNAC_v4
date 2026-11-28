@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   X, Ticket, ShoppingBag, Users, 
@@ -29,11 +29,28 @@ const NavigationOverlays: React.FC<NavigationProps> = ({
   easyReading, setEasyReading, highContrast, setHighContrast
 }) => {
   
-  if (!isOpen) return null;
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isActive, setIsActive] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setIsActive(true));
+      });
+      return () => cancelAnimationFrame(raf);
+    } else {
+      setIsActive(false);
+      const timer = window.setTimeout(() => setShouldRender(false), 290);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen]);
 
   if (side === 'left') {
     return <MainMenu isOpen={isOpen} onClose={onClose} />;
   }
+
+  if (!shouldRender) return null;
 
   const getProfileInfo = () => {
     if (role === 'teacher') return { name: 'Laura Martínez', type: 'DOCENTE CERTIFICADO', icon: LayoutGrid };
@@ -45,13 +62,19 @@ const NavigationOverlays: React.FC<NavigationProps> = ({
   const ProfileIcon = profile.icon;
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end font-sans">
+    <div className={`fixed inset-0 z-[100] flex justify-end font-sans ${isActive ? 'pointer-events-auto' : 'pointer-events-none'}`}>
       <div 
-        className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity" 
+        className={`fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+          isActive ? 'opacity-100' : 'opacity-0'
+        }`}
         onClick={onClose}
       ></div>
       
-      <div className="relative w-full md:w-[400px] h-full bg-mnac-bg border-l border-mnac-secondary/10 flex flex-col text-mnac-secondary shadow-2xl animate-panel-slide-right overflow-hidden">
+      <div
+        className={`relative w-full md:w-[400px] h-full bg-mnac-bg border-l border-mnac-secondary/10 flex flex-col text-mnac-secondary shadow-2xl overflow-hidden transition-transform duration-[280ms] ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          isActive ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
         
         <div className="absolute inset-0 opacity-5 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] pointer-events-none mix-blend-overlay"></div>
 

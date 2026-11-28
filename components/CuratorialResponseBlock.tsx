@@ -27,6 +27,7 @@ interface CuratorialResponseBlockProps {
   savedArtIds?: string[];
   onToggleSave?: (id: string) => void;
   playingArtId?: string | null;
+  audioProgress?: number;
   onToggleAudioPreview?: (artworkId: string) => void;
   onSelectFollowUp?: (prompt: string) => void;
   onNavigateAway?: () => void;
@@ -38,6 +39,7 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
   savedArtIds = [],
   onToggleSave,
   playingArtId,
+  audioProgress = 0,
   onToggleAudioPreview,
   onSelectFollowUp,
   onNavigateAway
@@ -178,14 +180,45 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
                           hapticService.light();
                           onToggleAudioPreview(art.id);
                         }}
-                        className={`flex-1 py-1.5 px-2.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                        className={`relative overflow-hidden flex-1 py-1.5 px-2.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border transition-[transform,border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 ${
                           isPlayingThis
-                            ? 'bg-mnac-accent text-white border-mnac-accent'
+                            ? 'bg-mnac-accent/20 text-white border-mnac-accent'
                             : 'bg-white/5 text-white/90 border-white/10 hover:bg-white/10'
                         }`}
                       >
-                        {isPlayingThis ? <Pause size={11} /> : <Headphones size={11} />}
-                        {isPlayingThis ? 'Pausar' : 'Audio'}
+                        {isPlayingThis && (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              transform: `scaleX(${Math.max(0.05, Math.min(1, audioProgress / 100))})`
+                            }}
+                            className="absolute inset-0 origin-left bg-mnac-accent/45 transition-transform duration-150 ease-linear pointer-events-none"
+                          />
+                        )}
+                        <span className="relative z-10 w-3 h-3 flex items-center justify-center">
+                          <Pause
+                            size={11}
+                            className={`absolute transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                              isPlayingThis ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                            }`}
+                          />
+                          <Headphones
+                            size={11}
+                            className={`absolute transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                              isPlayingThis ? 'opacity-0 scale-75' : 'opacity-100 scale-100'
+                            }`}
+                          />
+                        </span>
+                        <span className="relative z-10">
+                          {isPlayingThis ? 'Pausar' : 'Audio'}
+                        </span>
+                        {isPlayingThis && (
+                          <span className="relative z-10 flex items-end gap-[1.5px] h-2.5 ml-0.5" aria-hidden="true">
+                            <span className="w-[2px] h-full rounded-full bg-white mnac-eq-bar-1" />
+                            <span className="w-[2px] h-full rounded-full bg-white mnac-eq-bar-2" />
+                            <span className="w-[2px] h-full rounded-full bg-white mnac-eq-bar-3" />
+                          </span>
+                        )}
                       </button>
                     )}
 
@@ -196,7 +229,7 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
                         onNavigateAway?.();
                       }}
                       title="Ubicar en el mapa"
-                      className="p-1.5 rounded-full bg-white/5 border border-white/10 text-mnac-textSecondary hover:text-white hover:border-white/25 active:scale-95 transition-all"
+                      className="p-1.5 rounded-full bg-white/5 border border-white/10 text-mnac-textSecondary hover:text-white hover:border-white/25 active:scale-90 transition-[color,border-color,transform] duration-150"
                     >
                       <MapPin size={13} />
                     </Link>
@@ -209,13 +242,18 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
                           onToggleSave(art.id);
                         }}
                         title={isSaved ? 'Guardada' : 'Guardar obra'}
-                        className={`p-1.5 rounded-full border active:scale-95 transition-all ${
+                        className={`p-1.5 rounded-full border active:scale-90 transition-[color,border-color,background-color,transform] duration-150 ${
                           isSaved
                             ? 'bg-mnac-accent/15 border-mnac-accent text-mnac-accent'
                             : 'bg-white/5 border-white/10 text-mnac-textSecondary hover:text-white hover:border-white/25'
                         }`}
                       >
-                        <Bookmark size={13} fill={isSaved ? 'currentColor' : 'none'} />
+                        <Bookmark
+                          key={isSaved ? 'saved' : 'unsaved'}
+                          size={13}
+                          fill={isSaved ? 'currentColor' : 'none'}
+                          className={isSaved ? 'animate-bookmark-pop' : ''}
+                        />
                       </button>
                     )}
                   </div>
