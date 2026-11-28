@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { TOURS_DATA } from '../data/tours';
 import { ARTWORKS_DATA } from '../data/artworks';
 import { ARTWORK_LOCATIONS, LEVEL_INFO } from '../data/museumMap';
@@ -11,7 +11,7 @@ import {
   TTS_VOICES,
   TtsVoiceName
 } from '../services/geminiService';
-import { UserRole } from '../types';
+import { Itinerary, UserRole } from '../types';
 import {
   X,
   Play,
@@ -77,21 +77,42 @@ function pickBestSpanishVoice(): { voice: SpeechSynthesisVoice | null; label: st
 const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const { tourId } = useParams<{ tourId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  const [currentTour, setCurrentTour] = useState(() => TOURS_DATA.find((t) => t.id === tourId));
+  const [currentTour, setCurrentTour] = useState<Itinerary | undefined>(() => {
+    const stateTour = (location.state as { customTour?: Itinerary } | null)?.customTour;
+    if (tourId === 'custom' && stateTour) return stateTour;
+    if (tourId === 'custom' && typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('custom_tour_data');
+        if (stored) return JSON.parse(stored) as Itinerary;
+      } catch {
+        // Ignore parse error
+      }
+    }
+    return TOURS_DATA.find((t) => t.id === tourId);
+  });
 
   useEffect(() => {
+    const stateTour = (location.state as any)?.customTour;
     if (tourId === 'custom') {
+      if (stateTour) {
+        setCurrentTour(stateTour);
+        setCurrentStopIndex(0);
+        return;
+      }
       const stored = localStorage.getItem('custom_tour_data');
       if (stored) {
         setCurrentTour(JSON.parse(stored));
+        setCurrentStopIndex(0);
       } else {
         navigate('/tours');
       }
     } else {
       setCurrentTour(TOURS_DATA.find((t) => t.id === tourId));
+      setCurrentStopIndex(0);
     }
-  }, [tourId, navigate]);
+  }, [tourId, navigate, location.state]);
 
   const [currentStopIndex, setCurrentStopIndex] = useState(0);
   const [viewMode, setViewMode] = useState<'artwork' | 'map'>('artwork');
@@ -707,28 +728,55 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             </button>
           </div>
 
-          {/* Footer Metadata + Voice Switcher Trigger */}
-          <div className="mt-4 flex justify-between items-center text-[11px] text-mnac-textSecondary font-semibold">
-            <button
-              onClick={() => {
-                hapticService.light();
-                setViewMode(viewMode === 'artwork' ? 'map' : 'artwork');
-              }}
-              className="flex items-center gap-1.5 hover:text-white transition-colors tabular-nums"
-            >
-              <MapPin size={13} className="text-mnac-accent" />
-              <span>{currentLocation ? currentLocation.roomCode : 'MNAC'}</span>
-            </button>
+          {/* Footer Metadata + Contextual Palau Question + Voice Switcher Trigger */}
+          <div className="mt-4 flex justify-between items-center gap-2 text-[11px] text-mnac-textSecondary font-semibold">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                onClick={() => {
+                  hapticService.light();
+                  setViewMode(viewMode === 'artwork' ? 'map' : 'artwork');
+                }}
+                className="flex items-center gap-1.5 hover:text-white transition-colors tabular-nums shrink-0"
+              >
+                <MapPin size={13} className="text-mnac-accent" />
+                <span>{currentLocation ? currentLocation.roomCode : 'MNAC'}</span>
+              </button>
+
+              {currentArtwork && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticService.light();
+                    if (isPlaying) {
+                      audioRef.current?.pause();
+                      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                        window.speechSynthesis.cancel();
+                      }
+                      setIsPlaying(false);
+                    }
+                    window.dispatchEvent(
+                      new CustomEvent('mnac-open-palau-sheet', {
+                        detail: { artworkId: currentArtwork.id }
+                      })
+                    );
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-mnac-secondary hover:text-white transition-colors truncate"
+                >
+                  <Sparkles size={11} className="text-mnac-gold shrink-0" />
+                  <span className="truncate">Duda</span>
+                </button>
+              )}
+            </div>
 
             <button
               onClick={() => {
                 hapticService.light();
                 setShowVoiceSettings(!showVoiceSettings);
               }}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-mnac-bg border border-white/10 hover:border-white/25 text-white transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-mnac-bg border border-white/10 hover:border-white/25 text-white transition-colors shrink-0"
             >
               <Volume2 size={13} className="text-mnac-accent" />
-              <span className="truncate max-w-[165px]">{voiceEngineLabel}</span>
+              <span className="truncate max-w-[140px] sm:max-w-[175px]">{voiceEngineLabel}</span>
               <SlidersHorizontal size={11} className="opacity-70" />
             </button>
           </div>

@@ -66,6 +66,7 @@ const App: React.FC = () => {
   const [isLeftMenuOpen, setIsLeftMenuOpen] = useState(false);
   const [isRightMenuOpen, setIsRightMenuOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatArtworkOverride, setChatArtworkOverride] = useState<string | undefined>(undefined);
   const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
 
   // Scroll & Header State
@@ -176,11 +177,23 @@ const App: React.FC = () => {
   };
 
   // Abrir Chat con Feedback
-  const handleOpenChat = () => {
+  const handleOpenChat = (artworkId?: string) => {
     hapticService.medium();
+    setChatArtworkOverride(artworkId);
     setIsChatOpen(true);
     trackAiUsage();
   };
+
+  useEffect(() => {
+    const onOpenSheet = (e: Event) => {
+      const detail = (e as CustomEvent<{ artworkId?: string }>).detail;
+      setChatArtworkOverride(detail?.artworkId);
+      setIsChatOpen(true);
+      trackAiUsage();
+    };
+    window.addEventListener('mnac-open-palau-sheet', onOpenSheet);
+    return () => window.removeEventListener('mnac-open-palau-sheet', onOpenSheet);
+  }, []);
 
   // Abrir Scanner con Feedback
   const handleOpenScanner = () => {
@@ -231,7 +244,12 @@ const App: React.FC = () => {
             } 
           />
           <Route path="/collection/ai-search" element={
-             <AiSearchPage userRole={userRole} />
+             <AiSearchPage
+                userRole={userRole}
+                savedArtIds={savedArtIds}
+                onToggleSave={handleToggleSave}
+                easyReading={easyReading}
+             />
           } />
           <Route path="/collection/explore" element={<ExplorePage userRole={userRole} savedArtIds={savedArtIds} onToggleSave={handleToggleSave} />} />
           
@@ -308,11 +326,22 @@ const App: React.FC = () => {
         {/* MUSEUM DOCK - Updated for Dark Theme */}
         <BottomNavigation 
            onScan={handleOpenScanner} 
-           onChat={handleOpenChat} 
+           onChat={() => handleOpenChat()} 
            role={userRole}
         />
 
-        <ChatGuide isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
+        <ChatGuide
+          isOpen={isChatOpen}
+          onClose={() => {
+            setIsChatOpen(false);
+            setChatArtworkOverride(undefined);
+          }}
+          userRole={userRole}
+          savedArtIds={savedArtIds}
+          onToggleSave={handleToggleSave}
+          easyReading={easyReading}
+          contextArtworkIdOverride={chatArtworkOverride}
+        />
         <QRScannerModal isOpen={isQRScannerOpen} onClose={() => setIsQRScannerOpen(false)} />
       </div>
     </Router>

@@ -1,8 +1,15 @@
 
-import { GoogleGenAI, Type, Modality } from "@google/genai";
+import { GoogleGenAI, Modality } from "@google/genai";
 import { ArtWork, UserRole, QuizQuestion, Itinerary } from "../types";
 import { ARTWORKS_DATA } from "../data/artworks";
 import { supabase } from "../lib/supabase";
+import {
+  CuratorialAiResponse,
+  buildCustomItinerary,
+  getCatalogSummaryForPrompt,
+  normalizeCuratorialResponse,
+  runLocalCuratorialEngine
+} from "./curatorialAiService";
 
 // --- AUDIO HELPERS (Keep existing helpers) ---
 function base64ToArrayBuffer(base64: string) {
@@ -100,9 +107,30 @@ const invokeAI = async (functionName: string, payload: any): Promise<any> => {
   const ai = new GoogleGenAI({ apiKey });
   
   if (functionName === 'mnac-chat') {
+    const systemInstruction = `Eres Palau, el curador inteligente del Museu Nacional d'Art de Catalunya (MNAC).
+Responde SIEMPRE en español con un objeto JSON válido con esta estructura exacta:
+{
+  "headline": "Titular breve y evocador",
+  "summary": "Síntesis clara en 2-3 frases adaptada al visitante",
+  "matchedArtworkIds": ["art-0", "art-14"],
+  "cards": [
+    { "icon": "eye", "title": "Clave Visual", "content": "Detalle concreto observable" },
+    { "icon": "history", "title": "Contexto", "content": "Contexto histórico o técnico breve" }
+  ],
+  "curiosity": "Un dato curioso real y memorable",
+  "followUp": ["Pregunta sugerida 1", "Pregunta sugerida 2", "Pregunta sugerida 3"],
+  "suggestedTour": { "title": "Título de ruta sugerida", "description": "Resumen corto", "duration": 25 }
+}
+Usa ÚNICAMENTE IDs reales del catálogo para matchedArtworkIds.
+CATÁLOGO REAL DEL MNAC:
+${getCatalogSummaryForPrompt()}`;
+
     const chat = ai.chats.create({
         model: 'gemini-2.5-flash',
-        config: { responseMimeType: "application/json" },
+        config: {
+          responseMimeType: "application/json",
+          systemInstruction
+        },
         history: payload.history
     });
     const result = await chat.sendMessage({ message: payload.message });
@@ -138,23 +166,49 @@ const invokeAI = async (functionName: string, payload: any): Promise<any> => {
 
 // --- PUBLIC SERVICES ---
 
+export const queryCuratorialAi = async (
+  history: { role: string; parts: { text: string }[] }[],
+  userMessage: string,
+  options?: { role?: UserRole; contextArtworkId?: string; easyReading?: boolean }
+): Promise<CuratorialAiResponse> => {
+  const role = options?.role ?? 'visitor';
+  const contextArtwork = options?.contextArtworkId
+    ? ARTWORKS_DATA.find((a) => a.id === options.contextArtworkId)
+    : undefined;
+
+  const contextualizedMessage = contextArtwork
+    ? `[Contexto activo: el visitante está frente a la obra ${contextArtwork.id} "${contextArtwork.title}" de ${contextArtwork.artist}] ${userMessage}`
+    : userMessage;
+
+  try {
+    const response = await invokeAI('mnac-chat', {
+      history,
+      message: contextualizedMessage
+    });
+    return normalizeCuratorialResponse(
+      response,
+      userMessage,
+      role,
+      options?.contextArtworkId,
+      options?.easyReading
+    );
+  } catch (error) {
+    console.warn("Curatorial AI fallback to local engine:", error);
+    return runLocalCuratorialEngine(
+      userMessage,
+      role,
+      options?.contextArtworkId,
+      options?.easyReading
+    );
+  }
+};
+
 export const generateArtGuideResponse = async (
   history: { role: string; parts: { text: string }[] }[],
   userMessage: string
 ): Promise<string> => {
-  try {
-    const response = await invokeAI('mnac-chat', { history, message: userMessage });
-    // Handle both object (from edge function/json) or string
-    if (typeof response === 'object') return JSON.stringify(response);
-    return response;
-  } catch (error) {
-    console.error("AI Error:", error);
-    return JSON.stringify({
-        headline: "Modo Offline",
-        summary: "No puedo conectar con el servidor de inteligencia.",
-        cards: []
-    });
-  }
+  const structured = await queryCuratorialAi(history, userMessage);
+  return JSON.stringify(structured);
 };
 
 export const generateTourScript = async (artwork: ArtWork, role: UserRole): Promise<string> => {
@@ -187,10 +241,14 @@ export const textToSpeech = async (text: string, voiceName: TtsVoiceName = 'Aoed
   }
 };
 
-export const generateCustomItinerary = async (userPrompt: string): Promise<Itinerary | null> => {
-    // Simplified logic for brevity in this architectural update
-    // In real implementation, this would also call 'mnac-itinerary' edge function
-    return null; 
+export const generateCustomItinerary = async (userPrompt: string, role: UserRole = 'visitor'): Promise<Itinerary | null> => {
+  const response = await queryCuratorialAi([], userPrompt, { role });
+  const ids = response.matchedArtworkIds.length >= 2
+    ? response.matchedArtworkIds
+    : ['art-0', 'art-3', 'art-14', 'art-1'];
+  const title = response.suggestedTour?.title || response.headline || 'Ruta Personalizada';
+  const desc = response.suggestedTour?.description || response.summary;
+  return buildCustomItinerary(ids, title, desc);
 };
 
 export const generateQuizQuestion = async (artwork: ArtWork): Promise<QuizQuestion> => {

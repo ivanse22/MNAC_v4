@@ -50,9 +50,9 @@ const ToursPage: React.FC<ToursPageProps> = ({ userRole }) => {
     hapticService.medium();
     setIsGenerating(true);
     try {
-      const customTour = await generateCustomItinerary(prompt);
+      const customTour = await generateCustomItinerary(prompt, userRole);
       if (customTour) {
-        navigate(`/tour/${customTour.id}/play`, { state: { customTour } });
+        navigate('/tour/custom/play', { state: { customTour } });
       } else {
         navigate('/tour/tour-highlights/play');
       }

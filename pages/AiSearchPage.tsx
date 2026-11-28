@@ -1,367 +1,638 @@
-
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+import {
+  Sparkles,
+  Search,
+  ArrowRight,
+  Command,
+  User,
+  Loader2,
+  RotateCcw,
+  X,
+  Compass,
+  Heart,
+  Eye,
+  BookOpen,
+  LucideIcon
+} from 'lucide-react';
 import { UserRole } from '../types';
-import { Sparkles, Search, ArrowRight, BookOpen, Lightbulb, History, Compass, Command, User, Loader2, Palette, Eye, Brain, PenTool, Zap } from 'lucide-react';
 import { IMAGES } from '../data/images';
-import { generateArtGuideResponse } from '../services/geminiService';
+import { ARTWORKS_DATA } from '../data/artworks';
+import { ARTWORK_LOCATIONS } from '../data/museumMap';
+import { queryCuratorialAi, getPreloadedAudioPath } from '../services/geminiService';
+import {
+  CuratorialAiResponse,
+  PalauMessage,
+  loadPalauThread,
+  savePalauThread,
+  clearPalauThread,
+  getArtworkContextualPrompts
+} from '../services/curatorialAiService';
+import CuratorialResponseBlock from '../components/CuratorialResponseBlock';
+import { hapticService } from '../services/hapticService';
 
 interface AiSearchPageProps {
   userRole: UserRole;
+  savedArtIds?: string[];
+  onToggleSave?: (id: string) => void;
+  easyReading?: boolean;
 }
 
-// Estructura de la respuesta JSON
-interface StructuredAiResponse {
-  headline: string;
-  summary: string;
-  cards: {
-    icon: string;
-    title: string;
-    content: string;
-  }[];
-  curiosity?: string;
-  followUp?: string[];
-}
+type IntentMode = 'all' | 'emotion' | 'symbolism' | 'routes';
 
-// Componente para renderizar la respuesta enriquecida
-const StructuredResponse: React.FC<{ data: StructuredAiResponse | string }> = ({ data }) => {
-  
-  // Si por alguna razón llega string plano (fallback o error), lo mostramos simple
-  if (typeof data === 'string') {
-    return <p className="text-gray-200">{data}</p>;
+const INTENT_PROMPTS: Record<
+  IntentMode,
+  { label: string; icon: LucideIcon; items: { title: string; tag: string; thumb: string }[] }
+> = {
+  all: {
+    label: 'Destacados',
+    icon: Sparkles,
+    items: [
+      {
+        title: '¿Qué significa el Pantocrátor de Taüll?',
+        tag: 'Románico · P0',
+        thumb: IMAGES.artworks.pantocrator
+      },
+      {
+        title: 'Ruta de dragones y bestias medievales',
+        tag: 'Exploración · 25 min',
+        thumb: IMAGES.artworks.santJordi
+      },
+      {
+        title: 'Mujeres y modernidad en la Barcelona de 1900',
+        tag: 'Modernismo · P1',
+        thumb: IMAGES.artworks.jovenDecadente
+      }
+    ]
+  },
+  emotion: {
+    label: 'Por Emoción',
+    icon: Heart,
+    items: [
+      {
+        title: 'Obras que transmiten calma, silencio y melancolía',
+        tag: 'Atmósfera',
+        thumb: IMAGES.artworks.desconsol
+      },
+      {
+        title: 'Escenas de tensión social y multitud en Barcelona',
+        tag: 'Crónica Viva',
+        thumb: IMAGES.artworks.laCarga
+      },
+      {
+        title: 'Luz mística y recogimiento en el Siglo de Oro',
+        tag: 'Claroscuro',
+        thumb: IMAGES.artworks.agnusDei
+      }
+    ]
+  },
+  symbolism: {
+    label: 'Simbolismo',
+    icon: Eye,
+    items: [
+      {
+        title: '¿Qué insectos y plantas esconde La Piedad Desplà?',
+        tag: 'Detalle Oculto',
+        thumb: IMAGES.artworks.retabloPiedad
+      },
+      {
+        title: 'El uso del pan de oro en los retablos góticos',
+        tag: 'Técnica & Luz',
+        thumb: IMAGES.artworks.consagracionAgustin
+      },
+      {
+        title: '¿Por qué Cristo tiene los ojos abiertos en la Majestat Batlló?',
+        tag: 'Iconografía',
+        thumb: IMAGES.artworks.majestatBatllo
+      }
+    ]
+  },
+  routes: {
+    label: 'Rutas a Medida',
+    icon: Compass,
+    items: [
+      {
+        title: 'Imprescindibles del museo si tengo 40 minutos',
+        tag: '2 Plantas · 6 Obras',
+        thumb: IMAGES.artworks.pantocrator
+      },
+      {
+        title: 'De París a Barcelona: Casas, Rusiñol y Nonell',
+        tag: 'Planta 1 · 30 min',
+        thumb: IMAGES.artworks.paredVerde
+      },
+      {
+        title: 'Maestros de la luz: El Greco y Zurbarán',
+        tag: 'Planta 0 · 20 min',
+        thumb: IMAGES.artworks.sanPedroPablo
+      }
+    ]
   }
-
-  // Mapeo de iconos
-  const getIcon = (iconName: string) => {
-    switch(iconName) {
-      case 'palette': return <Palette size={16} className="text-mnac-red" />;
-      case 'history': return <History size={16} className="text-blue-400" />;
-      case 'eye': return <Eye size={16} className="text-green-400" />;
-      case 'brain': return <Brain size={16} className="text-purple-400" />;
-      case 'technique': return <PenTool size={16} className="text-orange-400" />;
-      default: return <Lightbulb size={16} className="text-mnac-gold" />;
-    }
-  };
-
-  return (
-    <div className="space-y-6 w-full">
-       {/* Cabecera Impactante */}
-       <div>
-          <h3 className="font-serif italic text-2xl md:text-3xl text-white mb-2 leading-tight">
-            {data.headline}
-          </h3>
-          <p className="text-gray-300 font-light text-sm md:text-base leading-relaxed">
-            {data.summary}
-          </p>
-       </div>
-
-       {/* Grid de Tarjetas Visuales */}
-       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {data.cards.map((card, idx) => (
-             <div key={idx} className="bg-white/5 border border-white/10 rounded-xl p-4 hover:bg-white/10 transition-colors group">
-                 <div className="flex items-center gap-2 mb-2">
-                    <div className="p-1.5 rounded-md bg-black/40 border border-white/5">
-                        {getIcon(card.icon)}
-                    </div>
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400 group-hover:text-white transition-colors">
-                        {card.title}
-                    </span>
-                 </div>
-                 <p className="text-sm text-gray-300 leading-snug">
-                    {card.content}
-                 </p>
-             </div>
-          ))}
-       </div>
-
-       {/* Sección "Sabías qué" */}
-       {data.curiosity && (
-          <div className="bg-mnac-gold/10 border border-mnac-gold/20 rounded-xl p-4 flex gap-4 items-start">
-             <div className="flex-shrink-0 mt-1">
-                <Zap size={18} className="text-mnac-gold fill-current" />
-             </div>
-             <div>
-                <span className="block text-[9px] font-bold uppercase tracking-widest text-mnac-gold mb-1">Dato Curioso</span>
-                <p className="text-sm text-gray-200 italic font-serif">
-                   "{data.curiosity}"
-                </p>
-             </div>
-          </div>
-       )}
-    </div>
-  );
 };
 
-const AiSearchPage: React.FC<AiSearchPageProps> = ({ userRole }) => {
+const TEACHER_PROMPTS = [
+  {
+    title: 'Evolución del Románico al Gótico para Secundaria',
+    tag: 'Secuencia Didáctica',
+    thumb: IMAGES.artworks.pantocrator
+  },
+  {
+    title: 'Perspectiva de género entre Casas e Isidre Nonell',
+    tag: 'Debate en Aula',
+    thumb: IMAGES.artworks.estudiNonell
+  },
+  {
+    title: 'Técnicas pictóricas: del temple y oro al óleo flamenco',
+    tag: 'Análisis Material',
+    thumb: IMAGES.artworks.consagracionAgustin
+  }
+];
+
+const AiSearchPage: React.FC<AiSearchPageProps> = ({
+  userRole,
+  savedArtIds = [],
+  onToggleSave,
+  easyReading = false
+}) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  
-  // Chat State ahora soporta objetos JSON parseados
-  const [messages, setMessages] = useState<{role: 'user' | 'model', content: string | StructuredAiResponse}[]>([]);
+  const [intentMode, setIntentMode] = useState<IntentMode>('all');
+
+  const [messages, setMessages] = useState<PalauMessage[]>(() => loadPalauThread());
   const [isLoading, setIsLoading] = useState(false);
+
+  // Obra activa si llegamos desde /artwork/:id o ?artwork=art-X
+  const artworkParam = searchParams.get('artwork');
+  const [contextArtworkId, setContextArtworkId] = useState<string | undefined>(
+    artworkParam || undefined
+  );
+
+  // Mini-reproductor neuronal integrado
+  const [playingArtId, setPlayingArtId] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const handledQueryParamRef = useRef<string | null>(null);
+
+  const contextArtwork = useMemo(
+    () => (contextArtworkId ? ARTWORKS_DATA.find((a) => a.id === contextArtworkId) : undefined),
+    [contextArtworkId]
+  );
 
   useEffect(() => {
-    setMounted(true);
+    if (artworkParam) {
+      setContextArtworkId(artworkParam);
+    }
+  }, [artworkParam]);
+
+  // Sincronizar cambios externos (ej. desde el cajón rápido ChatGuide)
+  useEffect(() => {
+    const syncHandler = () => {
+      setMessages(loadPalauThread());
+    };
+    window.addEventListener('mnac-palau-updated', syncHandler);
+    return () => window.removeEventListener('mnac-palau-updated', syncHandler);
   }, []);
 
-  // Auto-scroll al fondo del chat
+  // Atajo global Cmd+K / Ctrl+K
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Limpiar audio al desmontar
+  useEffect(() => {
+    return () => {
+      previewAudioRef.current?.pause();
+      previewAudioRef.current = null;
+    };
+  }, []);
+
+  // Auto-scroll suave al añadir mensajes
   useEffect(() => {
     if (chatContainerRef.current) {
-        chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+      chatContainerRef.current.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior: 'smooth'
+      });
     }
   }, [messages, isLoading]);
 
-  const hasInteracted = messages.length > 0 || isLoading;
+  const handleToggleAudioPreview = (artworkId: string) => {
+    if (playingArtId === artworkId) {
+      previewAudioRef.current?.pause();
+      setPlayingArtId(null);
+      return;
+    }
 
-  // Configuración según rol
-  const config = userRole === 'teacher' ? {
-    title: "Curator AI",
-    subtitle: "Asistente de investigación pedagógica",
-    placeholder: "Ej: Simbolismo en el Románico...",
-    suggestions: [
-        { icon: BookOpen, text: "Contexto Histórico del Románico", type: "Didáctica" },
-        { icon: Lightbulb, text: "Análisis Iconográfico de la Virgen", type: "Investigación" },
-        { icon: History, text: "Evolución Técnica del Fresco", type: "Cronología" }
-    ]
-  } : {
-    title: "Palau",
-    subtitle: "Tu guía personal inteligente",
-    placeholder: "Pregúntame sobre cualquier obra...",
-    suggestions: [
-        { icon: Sparkles, text: "¿Qué significa el Pantocrátor?", type: "Curiosidad" },
-        { icon: Compass, text: "Ruta de dragones y bestias", type: "Exploración" },
-        { icon: BookOpen, text: "Vida de Ramon Casas", type: "Biografía" }
-    ]
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+    }
+
+    const audio = new Audio(getPreloadedAudioPath(artworkId, 'Aoede'));
+    previewAudioRef.current = audio;
+    setPlayingArtId(artworkId);
+    audio.onended = () => setPlayingArtId(null);
+    audio.onerror = () => setPlayingArtId(null);
+    audio.play().catch(() => setPlayingArtId(null));
   };
 
   const handleSearch = async (textOverride?: string) => {
-    const textToSearch = textOverride || query;
-    if (!textToSearch.trim()) return;
-    
-    // Add user message (string simple)
-    const newUserMsg = { role: 'user' as const, content: textToSearch };
-    setMessages(prev => [...prev, newUserMsg]);
+    const textToSearch = (textOverride ?? query).trim();
+    if (!textToSearch || isLoading) return;
+
+    hapticService.light();
+    previewAudioRef.current?.pause();
+    setPlayingArtId(null);
+
+    const userMsg: PalauMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      content: textToSearch,
+      contextArtworkId,
+      timestamp: new Date().toISOString()
+    };
+
+    const updatedWithUser = [...messages, userMsg];
+    setMessages(updatedWithUser);
+    savePalauThread(updatedWithUser);
     setQuery('');
     setIsLoading(true);
-    
-    // Preparar historial para la API (usando solo texto stringificado si es objeto)
-    const history = messages.map(m => ({
-        role: m.role,
-        parts: [{ text: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) }]
+
+    const history = messages.slice(-8).map((m) => ({
+      role: m.role,
+      parts: [{ text: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) }]
     }));
 
     try {
-        const responseText = await generateArtGuideResponse(history, textToSearch);
-        
-        let parsedContent: StructuredAiResponse | string;
-        try {
-            parsedContent = JSON.parse(responseText);
-        } catch (e) {
-            // Fallback si la IA falla en devolver JSON
-            parsedContent = responseText;
-        }
+      const structured: CuratorialAiResponse = await queryCuratorialAi(history, textToSearch, {
+        role: userRole,
+        contextArtworkId,
+        easyReading
+      });
 
-        setMessages(prev => [...prev, { role: 'model' as const, content: parsedContent }]);
-    } catch (error) {
-        console.error(error);
-        setMessages(prev => [...prev, { role: 'model' as const, content: "Lo siento, he perdido la conexión con los archivos del museo. Por favor, inténtalo de nuevo." }]);
+      const aiMsg: PalauMessage = {
+        id: `m-${Date.now()}`,
+        role: 'model',
+        content: structured,
+        contextArtworkId,
+        timestamp: new Date().toISOString()
+      };
+
+      const finalMessages = [...updatedWithUser, aiMsg];
+      setMessages(finalMessages);
+      savePalauThread(finalMessages);
     } finally {
-        setIsLoading(false);
-        // Refocus input for continuous chat
-        setTimeout(() => inputRef.current?.focus(), 100);
+      setIsLoading(false);
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-        handleSearch();
+  // Ejecutar ?q=... automáticamente si viene desde Colección u otra vista
+  useEffect(() => {
+    const qParam = searchParams.get('q');
+    if (qParam && handledQueryParamRef.current !== qParam) {
+      handledQueryParamRef.current = qParam;
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('q');
+      setSearchParams(nextParams, { replace: true });
+      handleSearch(qParam);
     }
+  }, [searchParams]);
+
+  const handleResetConversation = () => {
+    hapticService.light();
+    previewAudioRef.current?.pause();
+    setPlayingArtId(null);
+    clearPalauThread();
+    setMessages([]);
   };
+
+  const handleClearArtworkContext = () => {
+    hapticService.light();
+    setContextArtworkId(undefined);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('artwork');
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const hasInteracted = messages.length > 0 || isLoading;
+
+  const activeSuggestions = useMemo(() => {
+    if (contextArtwork) {
+      const prompts = getArtworkContextualPrompts(contextArtwork, userRole);
+      return prompts.map((p, idx) => ({
+        title: p,
+        tag: idx === 0 ? 'Mirada de cerca' : idx === 1 ? 'Contexto' : 'Conexiones',
+        thumb: contextArtwork.imageUrl
+      }));
+    }
+    if (userRole === 'teacher' && intentMode === 'all') {
+      return TEACHER_PROMPTS;
+    }
+    return INTENT_PROMPTS[intentMode].items;
+  }, [contextArtwork, userRole, intentMode]);
 
   return (
-    <div className={`relative h-[100dvh] w-full bg-black overflow-hidden flex flex-col items-center transition-all duration-700 ${hasInteracted ? 'justify-end pb-6' : 'justify-center'}`}>
-      
-      {/* --- CINEMATIC BACKGROUND --- */}
-      <div className="absolute inset-0 z-0 pointer-events-none">
-         {/* Imagen de fondo de alta calidad oscurecida */}
-         <div 
-            className={`absolute inset-0 bg-cover bg-center transition-transform duration-[20s] ease-linear ${mounted ? 'scale-110' : 'scale-100'}`}
-            style={{ backgroundImage: `url("${IMAGES.tours.hero}")` }}
-         ></div>
-         
-         {/* Capas de superposición para legibilidad máxima */}
-         <div className={`absolute inset-0 bg-black/60 transition-opacity duration-1000 ${hasInteracted ? 'opacity-90' : 'opacity-60'}`}></div>
-         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-transparent"></div>
-         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,rgba(0,0,0,0.8)_100%)]"></div>
-         
-         {/* Partículas sutiles */}
-         <div className="absolute inset-0 opacity-20" style={{backgroundImage: `url("${IMAGES.tours.stardustTexture}")`}}></div>
+    <div className="relative min-h-[100dvh] w-full bg-mnac-bg text-mnac-textPrimary overflow-hidden flex flex-col">
+      {/* --- FONDO EDITORIAL SUTIL --- */}
+      <div className="fixed inset-0 z-0 pointer-events-none">
+        <div
+          className="absolute inset-0 bg-cover bg-center opacity-25 scale-105 transition-opacity duration-700"
+          style={{
+            backgroundImage: `url("${contextArtwork ? contextArtwork.imageUrl : IMAGES.tours.hero}")`
+          }}
+        />
+        <div
+          className={`absolute inset-0 transition-colors duration-700 ${
+            hasInteracted ? 'bg-mnac-bg/92' : 'bg-mnac-bg/80'
+          }`}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-mnac-bg via-mnac-bg/65 to-mnac-bg/90" />
       </div>
 
-      {/* --- CONTENT LAYER --- */}
-      <div className={`relative z-10 w-full max-w-3xl px-6 flex flex-col items-center transition-all duration-700 ${hasInteracted ? 'h-full' : 'h-auto'}`}>
-         
-         {/* INTRO CONTENT (Fades out on interaction) */}
-         <div className={`flex flex-col items-center transition-all duration-500 absolute top-0 left-0 w-full ${hasInteracted ? 'opacity-0 -translate-y-20 pointer-events-none' : 'opacity-100 relative'}`}>
-            {/* Badge Identidad */}
-            <div className="mb-8 flex items-center gap-2 px-3 py-1 bg-white/5 backdrop-blur-md border border-white/10 rounded-full animate-slide-up">
-                <Sparkles size={12} className="text-mnac-gold animate-pulse" />
-                <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/80">MNAC Intelligence</span>
+      {/* --- CONTENEDOR PRINCIPAL CON SAFE AREAS (HEADER & DOCK) --- */}
+      <div className="relative z-10 flex-1 flex flex-col w-full max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-32">
+        {/* Barra superior de sesión cuando ya hay conversación */}
+        {hasInteracted && (
+          <div className="flex items-center justify-between py-2.5 mb-3 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <Sparkles size={14} className="text-mnac-gold" />
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-mnac-secondary">
+                {userRole === 'teacher' ? 'Curator AI · Investigación' : 'Palau · Buscador Curatorial'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetConversation}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-bold uppercase tracking-widest text-mnac-textSecondary hover:text-white active:scale-95 transition-all"
+            >
+              <RotateCcw size={12} /> Nueva consulta
+            </button>
+          </div>
+        )}
+
+        {/* --- ESTADO INICIAL: DESCUBRIMIENTO VISUAL --- */}
+        {!hasInteracted && (
+          <div className="flex-1 flex flex-col justify-center items-center my-auto py-4">
+            <div className="mb-5 flex items-center gap-2 px-3.5 py-1.5 bg-white/[0.04] backdrop-blur-md border border-white/10 rounded-full">
+              <Sparkles size={12} className="text-mnac-gold" />
+              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-mnac-secondary">
+                {userRole === 'teacher' ? 'Archivo Pedagógico Inteligente' : 'Buscador Curatorial MNAC'}
+              </span>
             </div>
 
-            {/* Titular */}
-            <h1 className="font-serif italic text-6xl md:text-8xl text-white mb-2 text-center drop-shadow-2xl animate-slide-up" style={{animationDelay: '0.1s'}}>
-                {config.title}
+            <h1 className="font-serif italic text-5xl sm:text-6xl md:text-7xl text-white mb-3 text-center tracking-tight leading-none">
+              {userRole === 'teacher' ? 'Curator AI' : 'Palau'}
             </h1>
-            <p className="text-gray-400 font-light text-lg uppercase tracking-widest mb-12 animate-slide-up" style={{animationDelay: '0.2s'}}>
-                {config.subtitle}
+            <p className="text-mnac-textSecondary font-light text-sm sm:text-base text-center max-w-xl mb-7 leading-relaxed">
+              {userRole === 'teacher'
+                ? 'Explora conexiones curriculares, técnicas artísticas y secuencias de obras reales del museo.'
+                : 'Busca por emociones, símbolos ocultos, épocas o pide una ruta a medida con mapa y audioguía.'}
             </p>
-         </div>
 
-         {/* CHAT AREA (Fades in on interaction) */}
-         {hasInteracted && (
-             <div 
-                ref={chatContainerRef}
-                className="flex-grow w-full overflow-y-auto mb-6 pr-2 space-y-8 scrollbar-hide animate-fade-in"
-             >
-                {/* Spacer to push content down initially if few messages */}
-                <div className="h-20 md:h-32"></div>
+            {/* Píldora de Obra en Foco (si viene desde /artwork/:id) */}
+            {contextArtwork && (
+              <div className="mb-6 inline-flex items-center gap-3 pl-2 pr-3 py-1.5 rounded-full bg-mnac-surface/90 border border-mnac-accent/40 shadow-lg max-w-full">
+                <img
+                  src={contextArtwork.imageUrl}
+                  alt={contextArtwork.title}
+                  className="w-7 h-7 rounded-full object-cover shrink-0"
+                />
+                <div className="min-w-0 text-left">
+                  <span className="block text-[9px] font-bold uppercase tracking-widest text-mnac-accent">
+                    Consultando sobre esta obra
+                  </span>
+                  <Link
+                    to={`/artwork/${contextArtwork.id}`}
+                    className="block text-xs font-semibold text-white truncate hover:underline"
+                  >
+                    {contextArtwork.title} · {ARTWORK_LOCATIONS[contextArtwork.id]?.roomCode || contextArtwork.period}
+                  </Link>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearArtworkContext}
+                  title="Quitar filtro de obra"
+                  className="p-1 rounded-full hover:bg-white/10 text-mnac-textSecondary hover:text-white"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
 
-                {messages.map((msg, idx) => (
-                   <div key={idx} className={`flex w-full ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-slide-up`}>
-                       <div className={`flex max-w-full md:max-w-[85%] gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                           
-                           {/* Avatar */}
-                           <div className={`w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-lg border border-white/10 ${
-                               msg.role === 'user' ? 'bg-white/20 text-white' : 'bg-mnac-red text-white'
-                           }`}>
-                               {msg.role === 'user' ? <User size={16} /> : <Sparkles size={16} />}
-                           </div>
+            {/* Selector de Modos de Exploración (cuando no hay obra fija) */}
+            {!contextArtwork && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-2 mb-6">
+                {(Object.keys(INTENT_PROMPTS) as IntentMode[]).map((modeKey) => {
+                  const ModeIcon = INTENT_PROMPTS[modeKey].icon;
+                  const active = intentMode === modeKey;
+                  return (
+                    <button
+                      key={modeKey}
+                      type="button"
+                      onClick={() => {
+                        hapticService.light();
+                        setIntentMode(modeKey);
+                      }}
+                      className={`shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all active:scale-95 ${
+                        active
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/[0.04] text-mnac-textSecondary border-white/10 hover:text-white hover:border-white/25'
+                      }`}
+                    >
+                      <ModeIcon size={12} />
+                      {modeKey === 'all' && userRole === 'teacher' ? (
+                        <span className="flex items-center gap-1">
+                          <BookOpen size={11} /> Aula
+                        </span>
+                      ) : (
+                        INTENT_PROMPTS[modeKey].label
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
-                           {/* Bubble / Content */}
-                           <div className={`p-4 md:p-6 rounded-2xl backdrop-blur-md shadow-xl border w-full ${
-                               msg.role === 'user' 
-                               ? 'bg-white/10 text-white border-white/10 rounded-tr-none text-sm md:text-base font-light' 
-                               : 'bg-[#121212]/90 text-gray-200 border-white/5 rounded-tl-none'
-                           }`}>
-                               {msg.role === 'user' ? (
-                                   (msg.content as string)
-                               ) : (
-                                   <StructuredResponse data={msg.content as StructuredAiResponse | string} />
-                               )}
-                           </div>
-                       </div>
-                   </div>
-                ))}
+        {/* --- HILO DE RESULTADOS CURATORIALES --- */}
+        {hasInteracted && (
+          <div
+            ref={chatContainerRef}
+            className="flex-1 overflow-y-auto space-y-6 pr-1 mb-5 scrollbar-hide"
+          >
+            {contextArtwork && (
+              <div className="inline-flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-full bg-mnac-surface border border-white/15 text-xs">
+                <img
+                  src={contextArtwork.imageUrl}
+                  alt={contextArtwork.title}
+                  className="w-5 h-5 rounded-full object-cover"
+                />
+                <span className="text-mnac-secondary truncate">
+                  En foco: <strong className="text-white">{contextArtwork.title}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearArtworkContext}
+                  className="text-mnac-textSecondary hover:text-white"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
 
-                {isLoading && (
-                    <div className="flex w-full justify-start animate-fade-in">
-                       <div className="flex max-w-[80%] gap-4">
-                           <div className="w-10 h-10 rounded-full bg-mnac-red text-white flex items-center justify-center flex-shrink-0 shadow-lg border border-white/10">
-                               <Sparkles size={16} className="animate-pulse" />
-                           </div>
-                           <div className="p-4 rounded-2xl bg-[#121212]/80 backdrop-blur-md border border-white/5 rounded-tl-none flex flex-col gap-2 min-w-[200px]">
-                               <div className="flex items-center gap-2 mb-2">
-                                  <span className="text-[9px] font-bold uppercase tracking-widest text-mnac-gold">Palau está pensando</span>
-                               </div>
-                               <div className="flex gap-2">
-                                  <div className="h-1 bg-gray-500 rounded-full w-full animate-pulse"></div>
-                                  <div className="h-1 bg-gray-500 rounded-full w-2/3 animate-pulse [animation-delay:0.2s]"></div>
-                               </div>
-                               <div className="flex gap-2 mt-1">
-                                  <div className="h-1 bg-gray-500 rounded-full w-1/3 animate-pulse [animation-delay:0.4s]"></div>
-                               </div>
-                           </div>
-                       </div>
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex w-full ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-slide-up`}
+              >
+                {msg.role === 'user' ? (
+                  <div className="flex items-center gap-2.5 max-w-[85%] flex-row-reverse">
+                    <div className="w-7 h-7 rounded-full bg-white/15 border border-white/15 flex items-center justify-center shrink-0 text-white">
+                      <User size={13} />
                     </div>
+                    <div className="px-4 py-2.5 rounded-2xl rounded-tr-sm bg-white/10 border border-white/15 text-white text-sm sm:text-base font-light">
+                      {msg.content as string}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="w-full rounded-2xl bg-mnac-surface/90 backdrop-blur-md border border-white/10 p-4 sm:p-6 shadow-xl">
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className="w-6 h-6 rounded-full bg-mnac-accent text-white flex items-center justify-center">
+                        <Sparkles size={12} />
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-mnac-gold">
+                        Selección Curatorial
+                      </span>
+                    </div>
+                    <CuratorialResponseBlock
+                      data={msg.content}
+                      savedArtIds={savedArtIds}
+                      onToggleSave={onToggleSave}
+                      playingArtId={playingArtId}
+                      onToggleAudioPreview={handleToggleAudioPreview}
+                      onSelectFollowUp={(prompt) => handleSearch(prompt)}
+                    />
+                  </div>
                 )}
-             </div>
-         )}
+              </div>
+            ))}
 
-         {/* INPUT SEARCH - SLEEK & PREMIUM */}
-         <div className={`w-full group relative transition-all duration-500 z-50 ${isFocused ? 'scale-105' : 'scale-100'} ${hasInteracted ? 'mb-0' : ''}`} style={{animationDelay: '0.3s'}}>
-            
-            {/* Glow effect on focus */}
-            <div className={`absolute -inset-0.5 bg-gradient-to-r from-mnac-gold/50 via-mnac-red/50 to-mnac-gold/50 rounded-2xl blur opacity-0 transition-opacity duration-500 ${isFocused ? 'opacity-40' : 'opacity-0'}`}></div>
-            
-            <div className="relative flex items-center bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/10 rounded-2xl p-2 shadow-2xl transition-colors hover:bg-[#0a0a0a]/90 hover:border-white/20">
-               <div className="pl-4 pr-4 text-gray-500 group-hover:text-white transition-colors">
-                  <Search size={20} strokeWidth={2} />
-               </div>
-               
-               <input 
-                   ref={inputRef}
-                   type="text" 
-                   value={query}
-                   onChange={(e) => setQuery(e.target.value)}
-                   onKeyDown={handleKeyDown}
-                   onFocus={() => setIsFocused(true)}
-                   onBlur={() => setIsFocused(false)}
-                   placeholder={hasInteracted ? "Escribe tu respuesta..." : config.placeholder}
-                   disabled={isLoading}
-                   className="flex-grow bg-transparent border-none outline-none py-4 text-lg text-white placeholder-gray-600 font-light font-sans tracking-wide disabled:opacity-50"
-                   autoComplete="off"
-               />
+            {isLoading && (
+              <div className="w-full rounded-2xl bg-mnac-surface/80 border border-white/10 p-5 flex items-center gap-3 animate-fade-in">
+                <Loader2 size={18} className="text-mnac-accent animate-spin shrink-0" />
+                <span className="text-xs font-semibold uppercase tracking-widest text-mnac-secondary">
+                  Consultando obras y salas del MNAC...
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
-               {!hasInteracted && (
-                   <div className="hidden md:flex items-center gap-2 mr-4 px-2 py-1 rounded border border-white/10 bg-white/5 text-[10px] text-gray-500 font-mono">
-                      <Command size={10} /> K
-                   </div>
-               )}
-               
-               <button 
-                  onClick={() => handleSearch()}
-                  disabled={!query.trim() || isLoading}
-                  className={`h-12 w-12 rounded-xl flex items-center justify-center transition-all duration-300 ${
-                     query.trim() 
-                     ? 'bg-white text-black shadow-[0_0_15px_rgba(255,255,255,0.3)] hover:scale-105 active:scale-95' 
-                     : 'bg-white/5 text-gray-500'
-                  } disabled:opacity-50 disabled:cursor-not-allowed`}
-               >
-                   {isLoading ? <Loader2 size={20} className="animate-spin" /> : <ArrowRight size={20} />}
-               </button>
+        {/* --- BARRA DE BÚSQUEDA CURATORIAL --- */}
+        <div className="w-full relative z-20">
+          <div
+            className={`relative flex items-center bg-mnac-surface/95 backdrop-blur-xl border rounded-2xl p-1.5 sm:p-2 shadow-2xl transition-all ${
+              isFocused ? 'border-mnac-accent/60 ring-2 ring-mnac-accent/20' : 'border-white/15 hover:border-white/25'
+            }`}
+          >
+            <div className="pl-3.5 pr-2.5 text-mnac-textSecondary">
+              <Search size={19} />
             </div>
-         </div>
 
-         {/* SUGERENCIAS (Hidden on interaction) */}
-         <div className={`mt-12 w-full transition-all duration-500 ${hasInteracted ? 'opacity-0 h-0 overflow-hidden mt-0' : 'opacity-100 h-auto'}`}>
-             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-slide-up" style={{animationDelay: '0.4s'}}>
-                 {config.suggestions.map((item, idx) => (
-                     <button 
-                         key={idx}
-                         onClick={() => handleSearch(item.text)}
-                         className="group relative overflow-hidden bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/20 p-4 rounded-xl text-left transition-all duration-300 hover:-translate-y-1 active:scale-95"
-                     >
-                         <div className="flex items-start gap-3">
-                             <div className="mt-1 p-1.5 rounded-md bg-white/5 text-mnac-gold group-hover:text-white transition-colors">
-                                <item.icon size={14} />
-                             </div>
-                             <div>
-                                <span className="block text-[8px] font-bold uppercase tracking-widest text-gray-500 group-hover:text-mnac-gold mb-1 transition-colors">
-                                   {item.type}
-                                </span>
-                                <span className="text-sm font-medium text-gray-300 group-hover:text-white leading-tight">
-                                   {item.text}
-                                </span>
-                             </div>
-                         </div>
-                     </button>
-                 ))}
-             </div>
-         </div>
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSearch();
+              }}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => setIsFocused(false)}
+              placeholder={
+                contextArtwork
+                  ? `Pregunta algo sobre "${contextArtwork.title}"...`
+                  : hasInteracted
+                  ? 'Profundiza o pide otra ruta...'
+                  : 'Busca por tema, emoción, símbolo u obra...'
+              }
+              disabled={isLoading}
+              className="flex-1 bg-transparent border-none outline-none py-3 text-sm sm:text-base text-white placeholder-mnac-textSecondary/70 font-light disabled:opacity-50"
+              autoComplete="off"
+            />
 
-      </div>
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="p-2 text-mnac-textSecondary hover:text-white"
+                aria-label="Limpiar texto"
+              >
+                <X size={15} />
+              </button>
+            )}
 
-      {/* Footer */}
-      {!hasInteracted && (
-        <div className="absolute bottom-8 w-full text-center z-10 animate-fade-in transition-opacity duration-500">
-            <p className="text-[9px] text-gray-600 font-bold uppercase tracking-[0.3em] flex items-center justify-center gap-2">
-                <Sparkles size={10} className="text-mnac-gold" /> Powered by Gemini 2.5 Flash
-            </p>
+            {!hasInteracted && !query && (
+              <div className="hidden md:flex items-center gap-1 mr-2.5 px-2 py-1 rounded-md border border-white/10 bg-white/5 text-[10px] text-mnac-textSecondary font-mono">
+                <Command size={10} /> K
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleSearch()}
+              disabled={!query.trim() || isLoading}
+              className={`h-11 w-11 rounded-xl flex items-center justify-center transition-all shrink-0 ${
+                query.trim()
+                  ? 'bg-mnac-accent text-white hover:opacity-90 active:scale-95 shadow-lg'
+                  : 'bg-white/5 text-mnac-textSecondary'
+              } disabled:opacity-40 disabled:cursor-not-allowed`}
+              aria-label="Buscar"
+            >
+              {isLoading ? <Loader2 size={18} className="animate-spin" /> : <ArrowRight size={18} />}
+            </button>
+          </div>
+
+          {/* --- TARJETAS VISUALES DE SUGERENCIA (En estado inicial) --- */}
+          {!hasInteracted && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-5">
+              {activeSuggestions.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleSearch(item.title)}
+                  className="group bg-mnac-surface/75 hover:bg-mnac-surface border border-white/10 hover:border-white/25 p-3.5 rounded-2xl text-left transition-all active:scale-[0.98] flex items-center gap-3.5"
+                >
+                  <img
+                    src={item.thumb}
+                    alt=""
+                    loading="lazy"
+                    className="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10 group-hover:scale-105 transition-transform"
+                  />
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-bold uppercase tracking-widest text-mnac-accent mb-0.5">
+                      {item.tag}
+                    </span>
+                    <span className="block text-xs sm:text-sm font-medium text-mnac-secondary group-hover:text-white leading-snug line-clamp-2">
+                      {item.title}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

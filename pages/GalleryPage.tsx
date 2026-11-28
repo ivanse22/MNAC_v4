@@ -392,6 +392,28 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
           </div>
         </div>
 
+        {/* Puente sutil hacia Palau IA solo cuando la búsqueda parece semántica o conversacional */}
+        {searchTerm.trim().length > 0 &&
+          filteredArtworks.length > 0 &&
+          (searchTerm.trim().split(/\s+/).length >= 3 || searchTerm.includes('?')) && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-mnac-surface/90 border border-white/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Sparkles size={15} className="text-mnac-gold shrink-0" />
+                <span className="text-xs text-mnac-textSecondary truncate">
+                  ¿Buscas por tema, emoción o símbolo? Explora{' '}
+                  <strong className="text-white">«{searchTerm.trim()}»</strong> con Palau IA
+                </span>
+              </div>
+              <Link
+                to={`/collection/ai-search?q=${encodeURIComponent(searchTerm.trim())}`}
+                onClick={() => hapticService.light()}
+                className="shrink-0 px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-wider text-white flex items-center gap-1"
+              >
+                Abrir <ArrowRight size={11} />
+              </Link>
+            </div>
+          )}
+
         {/* CURATORIAL ARTWORKS GRID (2 COLS ON MOBILE, 4 ON DESKTOP) */}
         {filteredArtworks.length > 0 ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-6 pb-12">
@@ -425,7 +447,11 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
                 Limpiar Filtros
               </button>
               <Link
-                to="/collection/ai-search"
+                to={
+                  searchTerm.trim()
+                    ? `/collection/ai-search?q=${encodeURIComponent(searchTerm.trim())}`
+                    : '/collection/ai-search'
+                }
                 onClick={() => hapticService.light()}
                 className="px-6 py-3 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center gap-2 active:scale-95 transition-transform"
               >

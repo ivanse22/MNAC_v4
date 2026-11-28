@@ -19,15 +19,16 @@ import {
   Info
 } from 'lucide-react';
 import OptimizedImage from '../components/OptimizedImage';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import HairlineMuseumMap, { PointCategory } from "../components/HairlineMuseumMap";
 import { hapticService } from '../services/hapticService';
+import { ARTWORKS_DATA } from '../data/artworks';
+import { ARTWORK_LOCATIONS, MUSEUM_POINTS, LEVEL_INFO } from "../data/museumMap";
+import { getMuseumPointIdForArtwork } from '../services/curatorialAiService';
 
 interface MapPageProps {
   userRole: UserRole;
 }
-
-import { MUSEUM_POINTS, LEVEL_INFO } from "../data/museumMap";
 
 const CATEGORY_FILTERS: { id: 'all' | PointCategory; label: string }[] = [
   { id: 'all', label: 'Todo' },
@@ -37,12 +38,26 @@ const CATEGORY_FILTERS: { id: 'all' | PointCategory; label: string }[] = [
 ];
 
 const MapPage: React.FC<MapPageProps> = () => {
-  const [activeLevel, setActiveLevel] = useState<0 | 1>(0);
+  const [searchParams] = useSearchParams();
+  const artworkParam = searchParams.get('artwork');
+  const focusedArtwork = useMemo(
+    () => (artworkParam ? ARTWORKS_DATA.find((a) => a.id === artworkParam) : undefined),
+    [artworkParam]
+  );
+
+  const [activeLevel, setActiveLevel] = useState<0 | 1>(() => {
+    if (artworkParam && ARTWORK_LOCATIONS[artworkParam]) {
+      return ARTWORK_LOCATIONS[artworkParam].level;
+    }
+    return 0;
+  });
   const [explodedView, setExplodedView] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | PointCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedRoomId, setSelectedRoomId] = useState<string | null>('p0-romanesque');
-  const [showRoute, setShowRoute] = useState(false);
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(() =>
+    artworkParam ? getMuseumPointIdForArtwork(artworkParam) : 'p0-romanesque'
+  );
+  const [showRoute, setShowRoute] = useState(Boolean(artworkParam));
   const [showStructureGuide, setShowStructureGuide] = useState(false);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -53,6 +68,16 @@ const MapPage: React.FC<MapPageProps> = () => {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    if (artworkParam) {
+      const loc = ARTWORK_LOCATIONS[artworkParam];
+      if (loc) setActiveLevel(loc.level);
+      setSelectedRoomId(getMuseumPointIdForArtwork(artworkParam));
+      setCategoryFilter('all');
+      setShowRoute(true);
+    }
+  }, [artworkParam]);
 
   const filteredPoints = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -141,6 +166,17 @@ const MapPage: React.FC<MapPageProps> = () => {
               <h1 className="font-serif italic text-3xl sm:text-4xl text-white leading-none tracking-tight">
                 Mapa del Museo
               </h1>
+              {focusedArtwork && (
+                <Link
+                  to={`/artwork/${focusedArtwork.id}`}
+                  className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-mnac-accent/15 border border-mnac-accent/35 text-[11px] font-semibold text-white hover:bg-mnac-accent/25 transition-colors"
+                >
+                  <MapPin size={12} className="text-mnac-accent" />
+                  <span>
+                    Ubicando: {focusedArtwork.title} ({ARTWORK_LOCATIONS[focusedArtwork.id]?.roomCode || focusedArtwork.period})
+                  </span>
+                </Link>
+              )}
             </div>
 
             {/* Compass & Structure Guide Toggle */}

@@ -404,19 +404,26 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
             {/* Quick Contextual Links */}
             <div className="grid grid-cols-2 gap-3 mt-4">
               <Link
-                to="/visit/map"
+                to={`/visit/map?artwork=${artwork.id}`}
                 onClick={() => hapticService.light()}
                 className="flex items-center justify-center gap-2 p-3.5 rounded-2xl bg-mnac-surface border border-white/10 text-xs font-semibold text-mnac-textPrimary hover:border-white/25 active:scale-95 transition-all"
               >
                 <MapPin size={15} className="text-mnac-accent" /> Ver en Mapa
               </Link>
-              <Link
-                to="/collection/ai-search"
-                onClick={() => hapticService.light()}
+              <button
+                type="button"
+                onClick={() => {
+                  hapticService.light();
+                  window.dispatchEvent(
+                    new CustomEvent('mnac-open-palau-sheet', {
+                      detail: { artworkId: artwork.id }
+                    })
+                  );
+                }}
                 className="flex items-center justify-center gap-2 p-3.5 rounded-2xl bg-mnac-surface border border-white/10 text-xs font-semibold text-mnac-textPrimary hover:border-white/25 active:scale-95 transition-all"
               >
                 <Sparkles size={15} className="text-mnac-accent" /> Preguntar a Palau
-              </Link>
+              </button>
             </div>
           </div>
         </div>
