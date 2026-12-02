@@ -1,4 +1,5 @@
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
+import { gsap, prefersReducedMotion } from '../lib/gsapMotion';
 
 export type PointCategory = 'art' | 'service' | 'accessibility';
 
@@ -167,6 +168,7 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
   const [isInteracting, setIsInteracting] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const routeLeadRef = useRef<SVGPathElement | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const gestureRef = useRef<{
     mode: 'none' | 'pan' | 'pinch';
@@ -186,6 +188,32 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
     origScale: 1
   });
 
+  // Animación GSAP: trazado físico de ruta SVG + pulso elástico en el pin seleccionado
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    if (showRoute && routeLeadRef.current) {
+      const path = routeLeadRef.current;
+      const len = path.getTotalLength?.() || 180;
+      gsap.killTweensOf(path);
+      gsap.fromTo(
+        path,
+        { strokeDasharray: len, strokeDashoffset: len, opacity: 1 },
+        { strokeDashoffset: 0, duration: 0.72, ease: 'power3.inOut' }
+      );
+    }
+  }, [showRoute, selectedId, activeLevel]);
+
+  useEffect(() => {
+    if (!selectedId || prefersReducedMotion() || !containerRef.current) return;
+    const pinDot = containerRef.current.querySelector(`[data-pin-dot="${selectedId}"]`);
+    if (pinDot) {
+      gsap.fromTo(
+        pinDot,
+        { scale: 0.35, transformOrigin: '50% 50%' },
+        { scale: 1, duration: 0.65, ease: 'elastic.out(1.25, 0.4)' }
+      );
+    }
+  }, [selectedId, activeLevel]);
   // Non-passive wheel zoom for trackpad/desktop
   React.useEffect(() => {
     const el = containerRef.current;
@@ -542,30 +570,43 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
                       );
                     })()}
 
-                    {/* Animated Dashed Hairline Route to Selected Room */}
+                    {/* GSAP Drawn Solid Glow + Animated Dashed Hairline Route to Selected Room */}
                     {showRoute && selectedInFloor && (
                       (() => {
                         const targetScreen = P(selectedInFloor.x, selectedInFloor.y, zBase + 2);
                         const elbowScreen = P(selectedInFloor.x, origin[1], zBase + 1.5);
                         const routePath = `M${originScreen[0]},${originScreen[1]} L${elbowScreen[0]},${elbowScreen[1]} L${targetScreen[0]},${targetScreen[1]}`;
                         return (
-                          <path
-                            d={routePath}
-                            fill="none"
-                            stroke="#F14A32"
-                            strokeWidth="2"
-                            strokeDasharray="3 3"
-                            vectorEffect="non-scaling-stroke"
-                            strokeLinecap="round"
-                          >
-                            <animate
-                              attributeName="stroke-dashoffset"
-                              from="18"
-                              to="0"
-                              dur="1.1s"
-                              repeatCount="indefinite"
+                          <g>
+                            <path
+                              ref={routeLeadRef}
+                              d={routePath}
+                              fill="none"
+                              stroke="#F14A32"
+                              strokeOpacity="0.45"
+                              strokeWidth="3.2"
+                              vectorEffect="non-scaling-stroke"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
                             />
-                          </path>
+                            <path
+                              d={routePath}
+                              fill="none"
+                              stroke="#F14A32"
+                              strokeWidth="2"
+                              strokeDasharray="3 3"
+                              vectorEffect="non-scaling-stroke"
+                              strokeLinecap="round"
+                            >
+                              <animate
+                                attributeName="stroke-dashoffset"
+                                from="18"
+                                to="0"
+                                dur="1.1s"
+                                repeatCount="indefinite"
+                              />
+                            </path>
+                          </g>
                         );
                       })()
                     )}
@@ -614,13 +655,14 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
                           )}
 
                           <circle
+                            data-pin-dot={pt.id}
                             cx={sx}
                             cy={sy}
                             r={isSelected ? 4.4 : isHovered ? 3.8 : 3}
                             fill={dotColor}
                             stroke="#1F1F1F"
                             strokeWidth="1"
-                            style={{ transition: 'all 240ms cubic-bezier(0.32, 0.72, 0, 1)' }}
+                            style={{ transition: 'r 220ms cubic-bezier(0.32, 0.72, 0, 1), fill 180ms ease' }}
                           />
                         </g>
                       );

@@ -29,6 +29,13 @@ import {
 } from 'lucide-react';
 import HairlineMuseumMap, { MuseumPoint } from '../components/HairlineMuseumMap';
 import { hapticService } from '../services/hapticService';
+import {
+  gsap,
+  prefersReducedMotion,
+  pressSquash,
+  releaseRebound,
+  useMagneticHover
+} from '../lib/gsapMotion';
 
 interface TourPlayerProps {
   userRole: UserRole;
@@ -159,6 +166,25 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const scrubberRef = useRef<HTMLDivElement | null>(null);
   const artworkStageRef = useRef<HTMLDivElement | null>(null);
+  const playBtnRef = useRef<HTMLButtonElement | null>(null);
+  useMagneticHover(playBtnRef, 0.24);
+
+  useEffect(() => {
+    if (viewMode !== 'artwork' || !artworkStageRef.current || prefersReducedMotion()) return;
+    const items = artworkStageRef.current.children;
+    gsap.fromTo(
+      items,
+      { y: 12, opacity: 0, filter: 'blur(3px)' },
+      {
+        y: 0,
+        opacity: 1,
+        filter: 'blur(0px)',
+        duration: 0.42,
+        stagger: 0.05,
+        ease: 'power3.out'
+      }
+    );
+  }, [currentStopIndex, viewMode]);
   const swipeRef = useRef<{
     active: boolean;
     lockedAxis: 'none' | 'x' | 'y';
@@ -402,9 +428,10 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     }
   };
 
-  // --- SWIPE HORIZONTAL 1:1 ENTRE PARADAS EN MODO OBRA (Item B) ---
+  // --- SWIPE HORIZONTAL 1:1 ENTRE PARADAS CON REBOTE ELÁSTICO GSAP ---
   const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1 || (e.target as HTMLElement).closest('button, a')) return;
+    if (artworkStageRef.current) gsap.killTweensOf(artworkStageRef.current);
     swipeRef.current = {
       active: true,
       lockedAxis: 'none',
@@ -413,9 +440,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
       startTime: performance.now(),
       lastDx: 0
     };
-    if (artworkStageRef.current) {
-      artworkStageRef.current.style.transition = 'none';
-    }
   };
 
   const handleStageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -436,7 +460,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     swipeRef.current.lastDx = dx;
 
     if (artworkStageRef.current) {
-      artworkStageRef.current.style.transform = `translate3d(${effectiveDx}px, 0, 0)`;
+      gsap.set(artworkStageRef.current, { x: effectiveDx });
     }
   };
 
@@ -446,8 +470,11 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     swipeRef.current.active = false;
 
     if (artworkStageRef.current) {
-      artworkStageRef.current.style.transition = 'transform 220ms var(--ease-out)';
-      artworkStageRef.current.style.transform = 'translate3d(0, 0, 0)';
+      gsap.to(artworkStageRef.current, {
+        x: 0,
+        duration: 0.55,
+        ease: 'elastic.out(1.1, 0.48)'
+      });
     }
 
     if (lockedAxis !== 'x') return;
@@ -881,10 +908,14 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             </button>
 
             <button
+              ref={playBtnRef}
+              onPointerDown={(e) => pressSquash(e.currentTarget)}
+              onPointerUp={(e) => releaseRebound(e.currentTarget)}
+              onPointerLeave={(e) => releaseRebound(e.currentTarget)}
               onClick={togglePlay}
               disabled={isGeneratingScript || isGeneratingAudio}
               aria-label={isPlaying ? 'Pausar audioguía' : 'Reproducir audioguía'}
-              className="relative w-16 h-16 bg-mnac-accent text-white rounded-full flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg disabled:opacity-50 active:scale-[0.94]"
+              className="relative w-16 h-16 bg-mnac-accent text-white rounded-full flex items-center justify-center shadow-lg disabled:opacity-50 will-change-transform"
             >
               {isGeneratingAudio ? (
                 <Loader2 size={28} className="animate-spin text-white" />

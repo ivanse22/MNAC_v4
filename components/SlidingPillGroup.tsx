@@ -1,5 +1,6 @@
-import React, { useRef, useState, useLayoutEffect, useEffect } from 'react';
+import React, { useRef, useLayoutEffect, useEffect } from 'react';
 import { hapticService } from '../services/hapticService';
+import { gsap, prefersReducedMotion, pressSquash, releaseRebound } from '../lib/gsapMotion';
 
 export interface SlidingPillOption<T extends string> {
   id: T;
@@ -25,30 +26,57 @@ function SlidingPillGroup<T extends string>({
   className = '',
   pillSize = 'md'
 }: SlidingPillGroupProps<T>) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
-    left: 0,
-    width: 0,
-    ready: false
-  });
+  const initializedRef = useRef(false);
+  const prevLeftRef = useRef(0);
 
-  const updateIndicator = () => {
+  const syncPill = (animate: boolean) => {
     const activeBtn = btnRefs.current[value];
-    if (!activeBtn) return;
-    setIndicator({
-      left: activeBtn.offsetLeft,
-      width: activeBtn.offsetWidth,
-      ready: true
+    const pill = pillRef.current;
+    if (!activeBtn || !pill) return;
+
+    const targetLeft = activeBtn.offsetLeft;
+    const targetWidth = activeBtn.offsetWidth;
+
+    if (!animate || !initializedRef.current || prefersReducedMotion()) {
+      gsap.set(pill, { x: targetLeft, width: targetWidth, opacity: 1, scaleY: 1 });
+      initializedRef.current = true;
+      prevLeftRef.current = targetLeft;
+      return;
+    }
+
+    const travel = Math.abs(targetLeft - prevLeftRef.current);
+    prevLeftRef.current = targetLeft;
+
+    // Estiramiento líquido proporcional a la distancia recorrida (efecto gota de mercurio)
+    const midScaleY = Math.max(0.76, 1 - Math.min(0.22, travel / 900));
+
+    gsap.killTweensOf(pill);
+    gsap.to(pill, {
+      x: targetLeft,
+      width: targetWidth,
+      opacity: 1,
+      duration: 0.46,
+      ease: 'mnacFluidSpring'
+    });
+    gsap.timeline().to(pill, {
+      scaleY: midScaleY,
+      duration: 0.14,
+      ease: 'power2.out'
+    }).to(pill, {
+      scaleY: 1,
+      duration: 0.42,
+      ease: 'elastic.out(1.15, 0.48)'
     });
   };
 
   useLayoutEffect(() => {
-    updateIndicator();
+    syncPill(true);
   }, [value, options.length]);
 
   useEffect(() => {
-    const handleResize = () => updateIndicator();
+    const handleResize = () => syncPill(false);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [value]);
@@ -59,22 +87,13 @@ function SlidingPillGroup<T extends string>({
       : 'px-4 py-2 text-[10px] font-bold uppercase tracking-widest';
 
   return (
-    <div
-      ref={containerRef}
-      className={`relative flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 ${className}`}
-    >
-      {/* Cápsula compartida deslizante */}
+    <div className={`relative flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 ${className}`}>
+      {/* Cápsula líquida impulsada por GSAP */}
       <div
+        ref={pillRef}
         aria-hidden="true"
-        style={{
-          transform: `translate3d(${indicator.left}px, 0, 0)`,
-          width: `${indicator.width}px`,
-          opacity: indicator.ready ? 1 : 0,
-          transition: indicator.ready
-            ? 'transform 220ms var(--ease-out), width 220ms var(--ease-out), opacity 150ms var(--ease-out)'
-            : 'none'
-        }}
-        className={`absolute top-0 bottom-1 left-0 rounded-full pointer-events-none ${activeBgClassName}`}
+        style={{ opacity: 0 }}
+        className={`absolute top-0 bottom-1 left-0 rounded-full pointer-events-none origin-center will-change-transform ${activeBgClassName}`}
       />
 
       {options.map((opt) => {
@@ -86,6 +105,9 @@ function SlidingPillGroup<T extends string>({
               btnRefs.current[opt.id] = el;
             }}
             type="button"
+            onPointerDown={(e) => pressSquash(e.currentTarget)}
+            onPointerUp={(e) => releaseRebound(e.currentTarget)}
+            onPointerLeave={(e) => releaseRebound(e.currentTarget)}
             onClick={() => {
               hapticService.light();
               onChange(opt.id);
@@ -95,7 +117,7 @@ function SlidingPillGroup<T extends string>({
                 inline: 'nearest'
               });
             }}
-            className={`relative z-10 shrink-0 rounded-full border transition-[color,transform,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 ${sizeClasses} ${
+            className={`relative z-10 shrink-0 rounded-full border transition-colors duration-150 ${sizeClasses} ${
               isActive
                 ? `${activeTextClassName} border-transparent`
                 : 'bg-mnac-surface/75 text-mnac-textSecondary border-white/10 hover:border-white/25 hover:text-white'

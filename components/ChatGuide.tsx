@@ -22,6 +22,7 @@ import {
 } from '../services/curatorialAiService';
 import CuratorialResponseBlock from './CuratorialResponseBlock';
 import { hapticService } from '../services/hapticService';
+import { gsap, prefersReducedMotion, pressSquash, releaseRebound } from '../lib/gsapMotion';
 
 interface ChatGuideProps {
   isOpen: boolean;
@@ -93,6 +94,16 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
           if (sheetRef.current) sheetRef.current.style.transform = '';
           if (backdropRef.current) backdropRef.current.style.opacity = '';
           setIsVisible(true);
+          if (!prefersReducedMotion() && sheetRef.current) {
+            const prompts = sheetRef.current.querySelectorAll('[data-quick-prompt]');
+            if (prompts.length > 0) {
+              gsap.fromTo(
+                prompts,
+                { y: 12, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.38, stagger: 0.045, delay: 0.12, ease: 'power3.out' }
+              );
+            }
+          }
         });
       });
       setTimeout(() => {
@@ -153,22 +164,35 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
     const elapsed = Math.max(1, performance.now() - dragStateRef.current.startTime);
     const velocity = dy / elapsed; // px/ms
 
-    if (sheetRef.current) {
-      sheetRef.current.style.transition = 'transform 260ms var(--ease-drawer), opacity 200ms var(--ease-out)';
-    }
-    if (backdropRef.current) {
-      backdropRef.current.style.transition = 'opacity 220ms var(--ease-out)';
-    }
-
     if (dy > 85 || velocity > 0.45) {
       hapticService.light();
-      if (sheetRef.current) sheetRef.current.style.transform = 'translate3d(0, 100%, 0)';
-      if (backdropRef.current) backdropRef.current.style.opacity = '0';
+      if (sheetRef.current) {
+        sheetRef.current.style.transition = 'transform 260ms var(--ease-drawer), opacity 200ms var(--ease-out)';
+        sheetRef.current.style.transform = 'translate3d(0, 100%, 0)';
+      }
+      if (backdropRef.current) {
+        backdropRef.current.style.transition = 'opacity 220ms var(--ease-out)';
+        backdropRef.current.style.opacity = '0';
+      }
       onClose();
     } else {
-      // Snap-back rápido
-      if (sheetRef.current) sheetRef.current.style.transform = '';
-      if (backdropRef.current) backdropRef.current.style.opacity = '';
+      // Rebote elástico GSAP al soltar sin alcanzar umbral
+      if (sheetRef.current && !prefersReducedMotion()) {
+        gsap.to(sheetRef.current, {
+          y: 0,
+          duration: 0.55,
+          ease: 'elastic.out(1.08, 0.5)',
+          onComplete: () => {
+            if (sheetRef.current) sheetRef.current.style.transform = '';
+          }
+        });
+      } else if (sheetRef.current) {
+        sheetRef.current.style.transform = '';
+      }
+      if (backdropRef.current) {
+        backdropRef.current.style.transition = 'opacity 220ms var(--ease-out)';
+        backdropRef.current.style.opacity = '';
+      }
     }
   };
 
@@ -431,8 +455,12 @@ const ChatGuide: React.FC<ChatGuideProps> = ({
                   <button
                     key={idx}
                     type="button"
+                    data-quick-prompt
+                    onPointerDown={(e) => pressSquash(e.currentTarget)}
+                    onPointerUp={(e) => releaseRebound(e.currentTarget)}
+                    onPointerLeave={(e) => releaseRebound(e.currentTarget)}
                     onClick={() => sendPrompt(prompt)}
-                    className="text-left p-3 rounded-xl bg-mnac-surface/80 hover:bg-mnac-surface border border-white/10 hover:border-white/25 text-xs sm:text-sm text-mnac-secondary hover:text-white transition-[color,border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98]"
+                    className="text-left p-3 rounded-xl bg-mnac-surface/80 hover:bg-mnac-surface border border-white/10 hover:border-white/25 text-xs sm:text-sm text-mnac-secondary hover:text-white transition-colors duration-150 will-change-transform"
                   >
                     {prompt}
                   </button>

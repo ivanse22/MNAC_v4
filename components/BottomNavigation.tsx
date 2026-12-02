@@ -4,6 +4,13 @@ import { useLocation, Link } from 'react-router-dom';
 import { Home, Map, ScanLine, Sparkles, User, LayoutGrid, Ticket, Zap, X } from 'lucide-react';
 import { hapticService } from '../services/hapticService';
 import { UserRole } from '../types';
+import {
+  gsap,
+  prefersReducedMotion,
+  pressSquash,
+  releaseRebound,
+  useMagneticHover
+} from '../lib/gsapMotion';
 
 interface BottomNavigationProps {
   onScan: () => void;
@@ -21,6 +28,29 @@ const BottomNavigation: React.FC<BottomNavigationProps> = ({ onScan, onChat, rol
   const [isLongPress, setIsLongPress] = useState(false);
   const lastScrollY = useRef(0);
   const pressTimer = useRef<any>(null);
+  const scannerBtnRef = useRef<HTMLButtonElement | null>(null);
+  const chatBtnRef = useRef<HTMLButtonElement | null>(null);
+  const quickMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useMagneticHover(scannerBtnRef, 0.32);
+  useMagneticHover(chatBtnRef, 0.26);
+
+  useEffect(() => {
+    if (!showScannerMenu || !quickMenuRef.current || prefersReducedMotion()) return;
+    const items = quickMenuRef.current.querySelectorAll('button');
+    gsap.fromTo(
+      items,
+      { y: 18, scale: 0.72, opacity: 0 },
+      {
+        y: 0,
+        scale: 1,
+        opacity: 1,
+        duration: 0.48,
+        stagger: 0.045,
+        ease: 'back.out(1.75)'
+      }
+    );
+  }, [showScannerMenu]);
 
   // --- HIDE ON SCROLL LOGIC ---
   useEffect(() => {
@@ -100,10 +130,11 @@ const BottomNavigation: React.FC<BottomNavigationProps> = ({ onScan, onChat, rol
 
   return (
     <>
-      {/* --- QUICK ACTION MENU (CONTEXTUAL) --- */}
-      <div 
-        className={`fixed z-[95] bottom-28 left-1/2 -translate-x-1/2 flex gap-4 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-          showScannerMenu ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto' : 'opacity-0 translate-y-4 scale-95 pointer-events-none'
+      {/* --- QUICK ACTION MENU (GSAP RADIAL SPRING) --- */}
+      <div
+        ref={quickMenuRef}
+        className={`fixed z-[95] bottom-28 left-1/2 -translate-x-1/2 flex gap-4 transition-opacity duration-200 ${
+          showScannerMenu ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
          <button className="flex flex-col items-center gap-2 group" onClick={() => { setShowScannerMenu(false); }}>
@@ -173,11 +204,15 @@ const BottomNavigation: React.FC<BottomNavigationProps> = ({ onScan, onChat, rol
             <div className="relative w-16 flex justify-center items-center z-20 -top-5">
                {/* The Button */}
                <button
+                  ref={scannerBtnRef}
+                  onPointerDown={(e) => pressSquash(e.currentTarget)}
+                  onPointerUp={(e) => releaseRebound(e.currentTarget)}
+                  onPointerLeave={(e) => releaseRebound(e.currentTarget)}
                   onMouseDown={handleScannerPressStart}
                   onMouseUp={handleScannerPressEnd}
                   onTouchStart={handleScannerPressStart}
                   onTouchEnd={handleScannerPressEnd}
-                  className="w-14 h-14 rounded-full flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group relative active:scale-[0.93]"
+                  className="w-14 h-14 rounded-full flex items-center justify-center group relative will-change-transform"
                   style={{
                     backgroundColor: '#F14A32', // MNAC Vermilion
                     boxShadow: '0 8px 25px rgba(241, 74, 50, 0.5), inset 0 2px 4px rgba(255,255,255,0.3)',
@@ -198,9 +233,13 @@ const BottomNavigation: React.FC<BottomNavigationProps> = ({ onScan, onChat, rol
 
             {/* Right Group */}
             <div className="flex-1 flex justify-evenly items-center z-10 pr-2">
-              <button 
+              <button
+                ref={chatBtnRef}
+                onPointerDown={(e) => pressSquash(e.currentTarget)}
+                onPointerUp={(e) => releaseRebound(e.currentTarget)}
+                onPointerLeave={(e) => releaseRebound(e.currentTarget)}
                 onClick={() => { hapticService.medium(); onChat(); }}
-                className="relative flex flex-col items-center justify-center w-12 h-12 group"
+                className="relative flex flex-col items-center justify-center w-12 h-12 group will-change-transform"
               >
                 <div className={`transition-all duration-300 text-mnac-secondary/60 hover:text-mnac-secondary group-active:scale-95`}>
                    <Sparkles size={24} strokeWidth={1.5} />
