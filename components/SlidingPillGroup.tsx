@@ -87,7 +87,10 @@ function SlidingPillGroup<T extends string>({
       : 'px-4 py-2 text-[10px] font-bold uppercase tracking-widest';
 
   return (
-    <div className={`relative flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 ${className}`}>
+    <div
+      data-segmented-pill="true"
+      className={`relative flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 ${className}`}
+    >
       {/* Cápsula líquida impulsada por GSAP */}
       <div
         ref={pillRef}
@@ -105,6 +108,8 @@ function SlidingPillGroup<T extends string>({
               btnRefs.current[opt.id] = el;
             }}
             type="button"
+            aria-pressed={isActive}
+            data-pill-active={isActive ? 'true' : undefined}
             onPointerDown={(e) => pressSquash(e.currentTarget)}
             onPointerUp={(e) => releaseRebound(e.currentTarget)}
             onPointerLeave={(e) => releaseRebound(e.currentTarget)}

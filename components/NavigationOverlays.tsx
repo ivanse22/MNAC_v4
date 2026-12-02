@@ -10,6 +10,8 @@ import {
 import { UserRole } from '../types';
 import { Link } from 'react-router-dom';
 import MainMenu from './MainMenu';
+import { useAccessibility, FontScaleLevel } from '../contexts/AccessibilityContext';
+import { hapticService } from '../services/hapticService';
 
 interface NavigationProps {
   side: 'left' | 'right';
@@ -24,10 +26,25 @@ interface NavigationProps {
   setHighContrast?: (value: boolean) => void;
 }
 
+const DRAWER_FONT_OPTIONS: { id: FontScaleLevel; label: string }[] = [
+  { id: 'normal', label: 'A · 100%' },
+  { id: 'large', label: 'A+ · 112%' },
+  { id: 'xlarge', label: 'A++ · 125%' }
+];
+
 const NavigationOverlays: React.FC<NavigationProps> = ({ 
-  side, isOpen, onClose, role, onLogout, savedCount,
-  easyReading, setEasyReading, highContrast, setHighContrast
+  side, isOpen, onClose, role, onLogout, savedCount
 }) => {
+  const {
+    easyReading,
+    toggleEasyReading,
+    highContrast,
+    toggleHighContrast,
+    fontScale,
+    setFontScale,
+    reduceMotion,
+    toggleReduceMotion
+  } = useAccessibility();
   
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isActive, setIsActive] = useState(false);
@@ -81,8 +98,10 @@ const NavigationOverlays: React.FC<NavigationProps> = ({
         <div className="relative z-10 pt-safe px-8 pb-12 flex flex-col items-center border-b border-mnac-secondary/10">
            <div className="w-full flex justify-end mb-4">
               <button 
+                type="button"
                 onClick={onClose} 
-                className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-mnac-secondary/10 transition-colors group"
+                aria-label="Cerrar panel personal"
+                className="w-11 h-11 flex items-center justify-center rounded-full hover:bg-mnac-secondary/10 transition-colors group"
               >
                 <X size={20} className="text-mnac-secondary/50 group-hover:text-mnac-secondary" />
               </button>
@@ -156,30 +175,80 @@ const NavigationOverlays: React.FC<NavigationProps> = ({
            </div>
 
            <div className="px-8 pb-12">
-              <h3 className="font-mono text-[10px] text-mnac-secondary/40 uppercase tracking-[0.2em] mb-6 pl-1 border-t border-mnac-secondary/10 pt-8">
+              <h3 className="font-mono text-[10px] text-mnac-secondary/40 uppercase tracking-[0.2em] mb-5 pl-1 border-t border-mnac-secondary/10 pt-8">
                  // ACCESIBILIDAD
               </h3>
+
+              {/* Escala tipográfica A / A+ / A++ */}
+              <div className="mb-4 pb-5 border-b border-mnac-secondary/10">
+                 <span className="block text-xs font-semibold text-mnac-secondary mb-2.5">
+                    Tamaño de letra
+                 </span>
+                 <div
+                    role="radiogroup"
+                    aria-label="Tamaño de letra"
+                    data-segmented-pill="true"
+                    className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-mnac-surface border border-mnac-secondary/15"
+                 >
+                    {DRAWER_FONT_OPTIONS.map((opt) => {
+                       const active = fontScale === opt.id;
+                       return (
+                          <button
+                             key={opt.id}
+                             type="button"
+                             role="radio"
+                             aria-checked={active}
+                             data-pill-active={active ? 'true' : undefined}
+                             onClick={() => {
+                                hapticService.light();
+                                setFontScale(opt.id);
+                             }}
+                             className={`min-h-[44px] rounded-xl text-xs font-bold transition-colors ${
+                                active
+                                   ? 'bg-mnac-accent text-white shadow-md'
+                                   : 'text-mnac-secondary/75 hover:text-white'
+                             }`}
+                          >
+                             {opt.label}
+                          </button>
+                       );
+                    })}
+                 </div>
+              </div>
               
               <div className="space-y-0">
-                  <div className="flex justify-between items-center py-5 border-b border-mnac-secondary/10 group cursor-pointer" onClick={() => setEasyReading && setEasyReading(!easyReading)}>
-                     <div className="flex items-center gap-4">
-                        <Type size={18} className="text-mnac-secondary/50 group-hover:text-mnac-secondary transition-colors" />
-                        <span className="font-sans text-base text-mnac-secondary font-medium">Lectura Fácil</span>
-                     </div>
-                     <span className={`font-mono text-[10px] uppercase tracking-widest transition-colors ${easyReading ? 'text-mnac-accent font-bold' : 'text-mnac-secondary/50'}`}>
-                        {easyReading ? 'ON' : 'OFF'}
-                     </span>
-                  </div>
+                  <DrawerSwitch
+                     icon={<Type size={18} />}
+                     label="Lectura Fácil"
+                     sublabel="Tipografía clara y textos sencillos"
+                     checked={easyReading}
+                     onToggle={() => {
+                        hapticService.medium();
+                        toggleEasyReading();
+                     }}
+                  />
 
-                  <div className="flex justify-between items-center py-5 border-b border-mnac-secondary/10 group cursor-pointer" onClick={() => setHighContrast && setHighContrast(!highContrast)}>
-                     <div className="flex items-center gap-4">
-                        <Sun size={18} className="text-mnac-secondary/50 group-hover:text-mnac-secondary transition-colors" />
-                        <span className="font-sans text-base text-mnac-secondary font-medium">Alto Contraste</span>
-                     </div>
-                     <span className={`font-mono text-[10px] uppercase tracking-widest transition-colors ${highContrast ? 'text-mnac-accent font-bold' : 'text-mnac-secondary/50'}`}>
-                        {highContrast ? 'ON' : 'OFF'}
-                     </span>
-                  </div>
+                  <DrawerSwitch
+                     icon={<Sun size={18} />}
+                     label="Alto Contraste"
+                     sublabel=" Contraste máximo WCAG AAA"
+                     checked={highContrast}
+                     onToggle={() => {
+                        hapticService.medium();
+                        toggleHighContrast();
+                     }}
+                  />
+
+                  <DrawerSwitch
+                     icon={<Sparkles size={18} />}
+                     label="Calma Sensorial"
+                     sublabel="Reducir animaciones y parallax"
+                     checked={reduceMotion}
+                     onToggle={() => {
+                        hapticService.medium();
+                        toggleReduceMotion();
+                     }}
+                  />
               </div>
            </div>
         </div>
@@ -225,6 +294,72 @@ const MenuLink = ({ to, label, meta, onClose, icon }: { to: string, label: strin
         <ChevronRight size={16} className="text-mnac-secondary/30 group-hover:text-mnac-accent transition-colors" />
      </div>
   </Link>
+);
+
+const DrawerSwitch = ({
+  icon,
+  label,
+  sublabel,
+  checked,
+  onToggle
+}: {
+  icon: React.ReactNode;
+  label: string;
+  sublabel: string;
+  checked: boolean;
+  onToggle: () => void;
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={onToggle}
+    className="w-full min-h-[58px] flex justify-between items-center gap-3 py-4 border-b border-mnac-secondary/10 group text-left transition-colors"
+  >
+    <div className="flex items-start gap-4 min-w-0">
+      <span
+        className={`mt-0.5 shrink-0 transition-colors ${
+          checked ? 'text-mnac-accent' : 'text-mnac-secondary/50 group-hover:text-mnac-secondary'
+        }`}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <span className="block font-sans text-base text-mnac-secondary font-medium">
+          {label}
+        </span>
+        <span className="block text-xs text-mnac-secondary/60 leading-snug mt-0.5">
+          {sublabel.trim()}
+        </span>
+      </div>
+    </div>
+
+    <div className="flex items-center gap-2.5 shrink-0">
+      <span
+        className={`font-mono text-[10px] uppercase tracking-widest transition-colors ${
+          checked ? 'text-mnac-accent font-bold' : 'text-mnac-secondary/50'
+        }`}
+      >
+        {checked ? 'ON' : 'OFF'}
+      </span>
+      <span
+        aria-hidden="true"
+        data-pill-active={checked ? 'true' : undefined}
+        className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors duration-200 ${
+          checked
+            ? 'bg-mnac-accent border-mnac-accent'
+            : 'bg-white/10 border-mnac-secondary/25'
+        }`}
+      >
+        <span
+          data-switch-thumb={checked ? 'checked' : 'unchecked'}
+          className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-200 ${
+            checked ? 'translate-x-5 bg-white' : 'translate-x-1 bg-mnac-secondary'
+          }`}
+        />
+      </span>
+    </div>
+  </button>
 );
 
 export default NavigationOverlays;

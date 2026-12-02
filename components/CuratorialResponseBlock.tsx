@@ -47,8 +47,8 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
 }) => {
   const navigate = useNavigate();
 
-  if (typeof data === 'string') {
-    return <p className="text-sm md:text-base text-mnac-textPrimary/90 leading-relaxed">{data}</p>;
+      if (typeof data === 'string') {
+    return <p data-easy-prose className="text-sm md:text-base text-mnac-textPrimary/90 leading-relaxed">{data}</p>;
   }
 
   const matchedArtworks = (data.matchedArtworkIds || [])
@@ -100,7 +100,7 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
         >
           {data.headline}
         </h3>
-        <p className="text-mnac-textPrimary/85 font-light text-sm md:text-base leading-relaxed">
+        <p data-easy-prose className="text-mnac-textPrimary/85 font-light text-sm md:text-base leading-relaxed">
           {data.summary}
         </p>
       </div>

@@ -28,6 +28,7 @@ import { SplashScreen } from '@capacitor/splash-screen';
 import { hapticService } from './services/hapticService';
 import QRScannerModal from './components/QRScannerModal';
 import { AmbientAudioProvider } from './contexts/AmbientAudioContext';
+import { AccessibilityProvider, useAccessibility } from './contexts/AccessibilityContext';
 import AmbientAudioIsland from './components/AmbientAudioIsland';
 import SavedRouteTray from './components/SavedRouteTray';
 
@@ -40,7 +41,7 @@ import MapPage from './pages/MapPage';
 import AccessibilityPage from './pages/AccessibilityPage';
 import TicketsPage from './pages/TicketsPage';
 
-const App: React.FC = () => {
+const AppShell: React.FC = () => {
   // Use Real Auth Hook instead of local state only
   const { role: userRole, signIn, signOut, isLoading: isAuthLoading } = useAuth();
   
@@ -60,9 +61,8 @@ const App: React.FC = () => {
     addToast 
   } = useGamification(userRole === 'visitor' ? null : userRole);
 
-  // Accessibility States
-  const [easyReading, setEasyReading] = useState(false);
-  const [highContrast, setHighContrast] = useState(false);
+  // Persistent Global Accessibility Context
+  const { easyReading, setEasyReading, highContrast, setHighContrast } = useAccessibility();
   
   const [savedArtIds, setSavedArtIds] = useState<string[]>([]);
   
@@ -136,23 +136,6 @@ const App: React.FC = () => {
     }
   }, [savedArtIds, userRole]);
 
-  // Apply Accessibility Classes Globally to Body
-  useEffect(() => {
-    if (easyReading) {
-      document.body.classList.add('easy-reading');
-    } else {
-      document.body.classList.remove('easy-reading');
-    }
-  }, [easyReading]);
-
-  useEffect(() => {
-    if (highContrast) {
-      document.body.classList.add('high-contrast');
-    } else {
-      document.body.classList.remove('high-contrast');
-    }
-  }, [highContrast]);
-
   const handleToggleSave = (id: string) => {
     const isSaving = !savedArtIds.includes(id);
     setSavedArtIds(prev => 
@@ -170,8 +153,6 @@ const App: React.FC = () => {
     signOut(); // Use real sign out
     setIsRightMenuOpen(false);
     setIsLeftMenuOpen(false);
-    setEasyReading(false);
-    setHighContrast(false);
   };
 
   const handleRoleSelect = (role: UserRole) => {
@@ -235,6 +216,7 @@ const App: React.FC = () => {
 
         <ToastContainer toasts={toasts} onRemove={removeToast} />
         
+        <main id="main-content" tabIndex={-1} className="focus:outline-none">
         <Routes>
           <Route path="/" element={<HomePage role={userRole} onSetScrolled={setIsScrolled} onSetHeaderVisible={setIsHeaderVisible} />} />
           
@@ -307,6 +289,7 @@ const App: React.FC = () => {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </main>
 
         <NavigationOverlays 
           side="left" 
@@ -358,5 +341,11 @@ const App: React.FC = () => {
     </Router>
   );
 };
+
+const App: React.FC = () => (
+  <AccessibilityProvider>
+    <AppShell />
+  </AccessibilityProvider>
+);
 
 export default App;

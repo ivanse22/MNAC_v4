@@ -14,6 +14,9 @@ CustomEase.create('mnacSharedFlight', 'M0,0 C0.19,1 0.22,1 1,1');
 export { gsap, Flip, ScrollTrigger };
 
 export function prefersReducedMotion(): boolean {
+  if (typeof document !== 'undefined' && document.body?.classList.contains('reduce-motion')) {
+    return true;
+  }
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

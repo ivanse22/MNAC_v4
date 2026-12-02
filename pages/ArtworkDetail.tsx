@@ -19,6 +19,7 @@ import { UserRole } from '../types';
 import { ARTWORKS_DATA } from '../data/artworks';
 import Footer from '../components/Footer';
 import { useAmbientAudio } from '../contexts/AmbientAudioContext';
+import { useAccessibility } from '../contexts/AccessibilityContext';
 import OptimizedImage from '../components/OptimizedImage';
 import ArtworkDeepZoom from '../components/ArtworkDeepZoom';
 import { hapticService } from '../services/hapticService';
@@ -49,8 +50,9 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const ambientAudio = useAmbientAudio();
+  const { easyReading: globalEasyReading, setEasyReading } = useAccessibility();
 
-  const [useSimpleText, setUseSimpleText] = useState(easyReading);
+  const useSimpleText = globalEasyReading || easyReading;
   const [copiedShare, setCopiedShare] = useState(false);
   const heroFrameRef = useRef<HTMLDivElement | null>(null);
   const detailColumnRef = useRef<HTMLDivElement | null>(null);
@@ -60,10 +62,6 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
   const isThisArtworkActive = Boolean(artwork && ambientAudio.activeArtwork?.id === artwork.id);
   const isAudioPlaying = isThisArtworkActive && ambientAudio.isPlaying;
   const isGeneratingAudio = isThisArtworkActive && ambientAudio.isLoadingAudio;
-
-  useEffect(() => {
-    setUseSimpleText(easyReading);
-  }, [easyReading]);
 
   // Vuelo continuo de elemento compartido (#2) + cascada tipográfica GSAP
   useLayoutEffect(() => {
@@ -245,9 +243,14 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
               {artwork.artist}
             </p>
 
-            {/* Quick Reading Mode Toggle with Sliding Pill (Visitor) */}
+            {/* Quick Reading Mode Toggle with Sliding Pill (Visitor) — Synced Globally */}
             {userRole !== 'teacher' && (
-              <div className="relative inline-grid grid-cols-2 self-start p-1 rounded-full bg-mnac-surface border border-white/10 mb-5">
+              <div
+                role="group"
+                aria-label="Modo de lectura"
+                data-segmented-pill="true"
+                className="relative inline-grid grid-cols-2 self-start p-1 rounded-full bg-mnac-surface border border-white/10 mb-5"
+              >
                 <div
                   aria-hidden="true"
                   className="absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-mnac-accent transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] pointer-events-none"
@@ -256,32 +259,39 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
                   }}
                 />
                 <button
+                  type="button"
+                  aria-pressed={!useSimpleText}
+                  data-pill-active={!useSimpleText ? 'true' : undefined}
                   onClick={() => {
                     hapticService.light();
-                    setUseSimpleText(false);
+                    setEasyReading(false);
                   }}
-                  className={`relative z-10 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors duration-150 text-center ${
+                  className={`relative z-10 min-h-[40px] px-4 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors duration-150 text-center flex items-center justify-center ${
                     !useSimpleText ? 'text-white' : 'text-mnac-textSecondary hover:text-white'
                   }`}
                 >
                   Curatorial
                 </button>
                 <button
+                  type="button"
+                  aria-pressed={useSimpleText}
+                  data-pill-active={useSimpleText ? 'true' : undefined}
                   onClick={() => {
                     hapticService.light();
-                    setUseSimpleText(true);
+                    setEasyReading(true);
                   }}
-                  className={`relative z-10 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors duration-150 ${
+                  className={`relative z-10 min-h-[40px] px-4 py-2 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors duration-150 ${
                     useSimpleText ? 'text-white' : 'text-mnac-textSecondary hover:text-white'
                   }`}
                 >
-                  <BookOpen size={11} /> Lectura Fácil
+                  <BookOpen size={12} /> Lectura Fácil
                 </button>
               </div>
             )}
 
             <p
               key={useSimpleText ? 'simple' : 'curatorial'}
+              data-easy-prose
               className="text-mnac-textPrimary/90 leading-relaxed mb-6 text-base sm:text-lg font-light max-w-2xl animate-crossfade"
             >
               {activeDescription}

@@ -5,6 +5,7 @@ import Footer from '../components/Footer';
 import { Ear, Eye, Accessibility, Brain, Info, Dog, Mail, Phone, HeartHandshake, Download } from 'lucide-react';
 import { IMAGES } from '../data/images';
 import OptimizedImage from '../components/OptimizedImage';
+import AccessibilityQuickMenu from '../components/AccessibilityQuickMenu';
 
 interface AccessibilityPageProps {
   userRole: UserRole;
@@ -24,15 +25,23 @@ const AccessibilityPage: React.FC<AccessibilityPageProps> = ({ userRole }) => {
                  <h1 className="font-serif italic text-5xl md:text-8xl text-white mb-6 leading-[1.1]">
                     Accesibilidad Universal
                  </h1>
-                 <p className="text-gray-300 leading-relaxed mb-6 text-lg font-light italic max-w-2xl">
+                 <p data-easy-prose className="text-gray-300 leading-relaxed mb-6 text-lg font-light italic max-w-2xl">
                     El MNAC trabaja día a día para eliminar barreras físicas, sensoriales y cognitivas. Porque el arte solo tiene sentido si es compartido por todos.
                  </p>
              </div>
              <div className="lg:w-1/3 flex justify-end">
-                <button className="bg-white text-black px-8 py-4 text-xs font-bold uppercase tracking-widest hover:bg-mnac-accent hover:text-white transition-all shadow-lg flex items-center gap-3">
+                <button
+                  type="button"
+                  className="bg-white text-black px-8 py-4 text-xs font-bold uppercase tracking-widest hover:bg-mnac-accent hover:text-white transition-all shadow-lg flex items-center gap-3"
+                >
                    <Download size={16} /> Descargar Guía PDF
                 </button>
              </div>
+          </div>
+
+          {/* PANEL INTERACTIVO EN VIVO DE ACCESIBILIDAD DIGITAL */}
+          <div className="mt-8">
+             <AccessibilityQuickMenu variant="embedded" />
           </div>
        </div>
 

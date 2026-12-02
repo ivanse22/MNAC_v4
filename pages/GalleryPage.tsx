@@ -243,11 +243,13 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
             {/* Easy Reading Toggle (Preserves Dark Editorial Theme) */}
             <button
               type="button"
+              role="switch"
+              aria-checked={easyReading}
               onClick={() => {
                 hapticService.light();
                 setEasyReading(!easyReading);
               }}
-              className="inline-flex items-center justify-between md:justify-center gap-3 px-5 py-3 rounded-full bg-mnac-surface/90 backdrop-blur-md border border-white/15 text-xs font-bold uppercase tracking-widest text-white active:scale-95 transition-all self-start md:self-auto"
+              className="min-h-[46px] inline-flex items-center justify-between md:justify-center gap-3 px-5 py-3 rounded-full bg-mnac-surface/90 backdrop-blur-md border border-white/15 text-xs font-bold uppercase tracking-widest text-white active:scale-95 transition-all self-start md:self-auto"
             >
               <span className="flex items-center gap-2">
                 <BookOpen size={14} className="text-mnac-accent" /> Lectura Fácil
@@ -274,7 +276,7 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
       </section>
 
       {/* MAIN CONTENT */}
-      <div id="main-content" className="flex-grow max-w-[1920px] mx-auto px-5 sm:px-6 md:px-12 py-6 md:py-10 w-full focus:outline-none" tabIndex={-1}>
+      <div className="flex-grow max-w-[1920px] mx-auto px-5 sm:px-6 md:px-12 py-6 md:py-10 w-full">
         
         {/* CONSULTATION TOOLS & SEARCH BAR */}
         <div

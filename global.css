@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Manrope:wght@300;400;600;800&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Manrope:wght@300;400;600;800&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,500&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -91,10 +91,15 @@ h1, h2, h3, .font-display {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-/* Global Focus Styles */
+/* Global Focus Styles — crisp, hugging ring without spilling outside segmented tracks */
 *:focus-visible {
   outline: 2px solid #D1CCBF;
-  outline-offset: 4px;
+  outline-offset: 2px;
+}
+
+[data-segmented-pill] button:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: 1px;
 }
 
 ::selection {
@@ -256,4 +261,278 @@ h1, h2, h3, .font-display {
     filter: none !important;
     transition: opacity 150ms var(--ease-out) !important;
   }
+}
+
+/* ==========================================================================
+   SISTEMA UNIVERSAL DE ACCESIBILIDAD VISUAL, COGNITIVA Y SENSORIAL (MNAC)
+   Normas de referencia:
+   - WCAG 2.2 Nivel AAA (SC 1.4.6 Contraste >= 7:1, SC 1.4.8 Presentación visual,
+     SC 1.4.12 Espaciado de texto, SC 2.4.11 Foco visible, SC 2.5.8 Tamaño objetivo)
+   - Tipografía Atkinson Hyperlegible (Braille Institute) para baja visión y dislexia
+   - UNE 153101 EX / ISO 24495-1 (Lectura Fácil y Lenguaje Claro)
+   ========================================================================== */
+
+/* 1. ESCALA TIPOGRÁFICA PROPORCIONAL (A / A+ / A++) */
+html[data-font-scale="normal"] {
+  font-size: 100%;
+}
+
+html[data-font-scale="large"] {
+  font-size: 112.5%; /* Base 18px */
+}
+
+html[data-font-scale="xlarge"] {
+  font-size: 125%; /* Base 20px */
+}
+
+/* 2. MODO LECTURA FÁCIL (Tipografía Hiperlegible + Cero Cursivas + Espaciado AAA) */
+body.easy-reading,
+body.easy-reading .font-sans,
+body.easy-reading .font-serif,
+body.easy-reading .font-display,
+body.easy-reading .font-mono,
+body.easy-reading h1,
+body.easy-reading h2,
+body.easy-reading h3,
+body.easy-reading h4,
+body.easy-reading h5,
+body.easy-reading h6,
+body.easy-reading p,
+body.easy-reading li,
+body.easy-reading blockquote,
+body.easy-reading button,
+body.easy-reading a,
+body.easy-reading input,
+body.easy-reading select,
+body.easy-reading textarea {
+  font-family: 'Atkinson Hyperlegible', system-ui, -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+
+/* Eliminar cursivas decorativas que dificultan lectura en astigmatismo, baja visión y dislexia */
+body.easy-reading * {
+  font-style: normal !important;
+}
+
+/* Evitar trazos finos (300) que se desvanecen sobre fondos oscuros */
+body.easy-reading .font-light {
+  font-weight: 400 !important;
+}
+
+/* Mayor nitidez en texto base y textos secundarios atenuados */
+body.easy-reading {
+  color: #F5F3EE !important;
+}
+
+body.easy-reading .text-mnac-textPrimary,
+body.easy-reading .text-mnac-secondary {
+  color: #F5F3EE !important;
+}
+
+body.easy-reading .text-mnac-textSecondary,
+body.easy-reading .text-gray-300,
+body.easy-reading .text-gray-400,
+body.easy-reading .text-gray-500,
+body.easy-reading .text-white\/40,
+body.easy-reading .text-white\/50,
+body.easy-reading .text-white\/60,
+body.easy-reading .text-mnac-secondary\/40,
+body.easy-reading .text-mnac-secondary\/50,
+body.easy-reading .text-mnac-secondary\/60 {
+  color: #E4E0D6 !important;
+}
+
+/* Métricas de espaciado WCAG 2.2 SC 1.4.12 / AAA en lectura continua */
+body.easy-reading p,
+body.easy-reading li,
+body.easy-reading dd,
+body.easy-reading blockquote {
+  line-height: 1.72 !important;
+  letter-spacing: 0.025em !important;
+  word-spacing: 0.1em !important;
+}
+
+/* Bloques de lectura principal (fichas curatoriales, guiones, respuestas IA) */
+body.easy-reading [data-easy-prose] {
+  font-size: 1.1875rem !important;
+  line-height: 1.78 !important;
+  max-width: 60ch !important;
+  text-align: left !important;
+  color: #FAF8F5 !important;
+}
+
+/* Suelo mínimo legible para micro-etiquetas (evita textos de 9px-11px y tracking extremo) */
+body.easy-reading [class*="text-[9px]"],
+body.easy-reading [class*="text-[10px]"],
+body.easy-reading [class*="text-[11px]"] {
+  font-size: 0.8125rem !important; /* Mínimo 13px */
+  line-height: 1.4 !important;
+}
+
+body.easy-reading [class*="tracking-[0.2"],
+body.easy-reading [class*="tracking-[0.25"],
+body.easy-reading [class*="tracking-[0.3"],
+body.easy-reading .tracking-widest {
+  letter-spacing: 0.05em !important;
+}
+
+/* 3. MODO ALTO CONTRASTE REAL (WCAG 2.2 Nivel AAA — Ratios 14.8:1 a 21:1) */
+body.high-contrast,
+body.high-contrast .bg-mnac-bg,
+body.high-contrast .bg-mnac-black,
+body.high-contrast .bg-mnac-cream {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+}
+
+body.high-contrast .bg-mnac-bg\/95,
+body.high-contrast .bg-\[\#1F1F1F\]\/85,
+body.high-contrast .bg-\[\#1a1a1a\]\/95 {
+  background-color: rgba(0, 0, 0, 0.98) !important;
+}
+
+body.high-contrast .bg-mnac-surface,
+body.high-contrast .bg-mnac-surface\/75,
+body.high-contrast .bg-mnac-surface\/90,
+body.high-contrast .bg-mnac-charcoal,
+body.high-contrast [data-hc-surface] {
+  background-color: #0A0A0A !important;
+}
+
+/* Blanco puro (21:1) para textos principales y secundarios */
+body.high-contrast h1,
+body.high-contrast h2,
+body.high-contrast h3,
+body.high-contrast h4,
+body.high-contrast p,
+body.high-contrast li,
+body.high-contrast .text-mnac-textPrimary,
+body.high-contrast .text-mnac-textPrimary\/90,
+body.high-contrast .text-mnac-textSecondary,
+body.high-contrast .text-mnac-secondary,
+body.high-contrast .text-mnac-secondary\/40,
+body.high-contrast .text-mnac-secondary\/50,
+body.high-contrast .text-mnac-secondary\/60,
+body.high-contrast .text-gray-300,
+body.high-contrast .text-gray-400,
+body.high-contrast .text-gray-500,
+body.high-contrast .text-white\/40,
+body.high-contrast .text-white\/50,
+body.high-contrast .text-white\/60,
+body.high-contrast .text-white\/70 {
+  color: #FFFFFF !important;
+}
+
+/* Acento Amarillo Ámbar AAA (#FFD60A sobre negro = 14.8:1, negro sobre #FFD60A = 14.8:1) */
+body.high-contrast .text-mnac-accent,
+body.high-contrast .text-mnac-gold {
+  color: #FFD60A !important;
+}
+
+body.high-contrast .bg-mnac-accent {
+  background-color: #FFD60A !important;
+  color: #000000 !important;
+  border-color: #FFFFFF !important;
+}
+
+body.high-contrast .bg-mnac-accent,
+body.high-contrast button.bg-mnac-accent *,
+body.high-contrast a.bg-mnac-accent *,
+body.high-contrast [data-pill-active="true"],
+body.high-contrast [data-pill-active="true"] * {
+  color: #000000 !important;
+  font-weight: 700 !important;
+}
+
+body.high-contrast .bg-mnac-accent h2,
+body.high-contrast .bg-mnac-accent p {
+  color: #000000 !important;
+}
+
+body.high-contrast .bg-mnac-accent .bg-black {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+  border: 2px solid #000000 !important;
+}
+
+body.high-contrast [data-switch-thumb="checked"] {
+  background-color: #000000 !important;
+}
+
+body.high-contrast .border-mnac-accent {
+  border-color: #FFD60A !important;
+}
+
+body.high-contrast .ring-mnac-accent {
+  --tw-ring-color: #FFD60A !important;
+}
+
+/* Contornos estructurales nítidos para no depender de sombras sutiles ni bordes al 10% */
+body.high-contrast .border-white\/5,
+body.high-contrast .border-white\/10,
+body.high-contrast .border-white\/12,
+body.high-contrast .border-white\/15,
+body.high-contrast .border-white\/20,
+body.high-contrast .border-mnac-secondary\/10,
+body.high-contrast .border-mnac-secondary\/20,
+body.high-contrast .border-mnac-secondary\/30 {
+  border-color: rgba(255, 255, 255, 0.82) !important;
+}
+
+body.high-contrast input,
+body.high-contrast select,
+body.high-contrast textarea {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+  border: 2px solid #FFFFFF !important;
+}
+
+body.high-contrast input::placeholder,
+body.high-contrast textarea::placeholder {
+  color: #D9D9D9 !important;
+  opacity: 1 !important;
+}
+
+body.high-contrast ::selection {
+  background-color: #FFD60A !important;
+  color: #000000 !important;
+}
+
+/* Anillo de foco AAA de doble halo (visible sobre negro, blanco o fotografía) */
+body.high-contrast *:focus-visible {
+  outline: 3px solid #FFD60A !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px #000000 !important;
+}
+
+/* 4. MODO CALMA SENSORIAL (Control manual de movimiento reducido) */
+body.reduce-motion,
+body.reduce-motion html {
+  scroll-behavior: auto !important;
+}
+
+body.reduce-motion .animate-stagger,
+body.reduce-motion .animate-modal-in,
+body.reduce-motion .animate-crossfade,
+body.reduce-motion .animate-slide-up,
+body.reduce-motion .animate-fade-in {
+  animation-duration: 120ms !important;
+  transform: none !important;
+}
+
+body.reduce-motion .mnac-eq-bar-1,
+body.reduce-motion .mnac-eq-bar-2,
+body.reduce-motion .mnac-eq-bar-3,
+body.reduce-motion .animate-scale-slow,
+body.reduce-motion .animate-shimmer {
+  animation: none !important;
+}
+
+body.reduce-motion .mnac-toast-item,
+body.reduce-motion .mnac-toast-item[data-exiting="true"],
+body.reduce-motion .mnac-island-shell,
+body.reduce-motion .mnac-island-grid,
+body.reduce-motion .mnac-island-compact,
+body.reduce-motion .mnac-island-expanded {
+  filter: none !important;
+  transition: opacity 140ms var(--ease-out) !important;
 }

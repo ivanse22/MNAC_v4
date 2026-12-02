@@ -43,7 +43,11 @@ const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onRemove }) => 
   if (rendered.length === 0) return null;
 
   return (
-    <div className="fixed bottom-24 left-1/2 -translate-x-1/2 md:translate-x-0 md:left-auto md:bottom-8 md:right-8 z-[150] flex flex-col gap-2.5 w-full max-w-sm px-4 md:px-0 pointer-events-none">
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-24 left-1/2 -translate-x-1/2 md:translate-x-0 md:left-auto md:bottom-8 md:right-8 z-[150] flex flex-col gap-2.5 w-full max-w-sm px-4 md:px-0 pointer-events-none"
+    >
       {rendered.map((toast) => (
         <div
           key={toast.id}
