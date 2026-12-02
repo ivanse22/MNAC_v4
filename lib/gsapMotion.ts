@@ -182,6 +182,87 @@ export function triggerBookmarkBurst(el: HTMLElement | SVGElement | null) {
 }
 
 /**
+ * Vuelo parabólico de miniatura hacia la bandeja flotante de Obras Guardadas (#3).
+ */
+export function flyThumbnailToSavedTray(imageUrl: string, sourceEl: HTMLElement | null) {
+  if (!sourceEl || prefersReducedMotion() || typeof document === 'undefined') return;
+
+  // Esperar un frame por si la bandeja acaba de montarse al pasar de 1 -> 2 guardadas
+  requestAnimationFrame(() => {
+    const trayStack = document.querySelector('[data-saved-tray-stack]') as HTMLElement | null;
+    const trayShell = document.querySelector('[data-saved-tray-shell]') as HTMLElement | null;
+    if (!trayStack) return;
+
+    const src = sourceEl.getBoundingClientRect();
+    const dst = trayStack.getBoundingClientRect();
+    if (dst.width === 0 || dst.height === 0) return;
+
+    const startX = src.left + src.width / 2 - 18;
+    const startY = src.top + src.height / 2 - 18;
+    const endX = dst.left + dst.width / 2 - 18;
+    const endY = dst.top + dst.height / 2 - 18;
+    const peakY = Math.min(startY, endY) - 56;
+
+    const token = document.createElement('div');
+    token.style.position = 'fixed';
+    token.style.left = '0px';
+    token.style.top = '0px';
+    token.style.width = '36px';
+    token.style.height = '36px';
+    token.style.borderRadius = '10px';
+    token.style.overflow = 'hidden';
+    token.style.zIndex = '140';
+    token.style.pointerEvents = 'none';
+    token.style.border = '1.5px solid rgba(255,255,255,0.7)';
+    token.style.boxShadow = '0 12px 28px rgba(0,0,0,0.6)';
+
+    const img = document.createElement('img');
+    img.src = imageUrl;
+    img.alt = '';
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.objectFit = 'cover';
+    token.appendChild(img);
+    document.body.appendChild(token);
+
+    gsap.set(token, { x: startX, y: startY, scale: 1, rotation: -8 });
+
+    gsap.to(token, {
+      x: endX,
+      rotation: 8,
+      scale: 0.72,
+      duration: 0.56,
+      ease: 'power1.inOut'
+    });
+
+    gsap
+      .timeline({
+        onComplete: () => {
+          token.remove();
+          if (trayShell) {
+            gsap.fromTo(
+              trayShell,
+              { scale: 1.09 },
+              { scale: 1, duration: 0.52, ease: 'elastic.out(1.25, 0.42)' }
+            );
+          }
+        }
+      })
+      .to(token, {
+        y: peakY,
+        duration: 0.22,
+        ease: 'power2.out'
+      })
+      .to(token, {
+        y: endY,
+        opacity: 0.85,
+        duration: 0.34,
+        ease: 'power2.in'
+      });
+  });
+}
+
+/**
  * Hook de atracción magnética sutil a 120fps con gsap.quickTo (solo en punteros finos / desktop).
  */
 export function useMagneticHover<T extends HTMLElement>(

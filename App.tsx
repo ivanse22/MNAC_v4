@@ -27,6 +27,9 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { hapticService } from './services/hapticService';
 import QRScannerModal from './components/QRScannerModal';
+import { AmbientAudioProvider } from './contexts/AmbientAudioContext';
+import AmbientAudioIsland from './components/AmbientAudioIsland';
+import SavedRouteTray from './components/SavedRouteTray';
 
 // Nuevas Páginas Profesionales
 import AiSearchPage from './pages/AiSearchPage';
@@ -215,6 +218,7 @@ const App: React.FC = () => {
 
   return (
     <Router>
+      <AmbientAudioProvider userRole={userRole}>
       {/* Dark Theme Base */}
       <div className={`min-h-screen relative transition-all duration-500 pb-40 bg-mnac-bg text-mnac-textPrimary`}>
         
@@ -225,6 +229,9 @@ const App: React.FC = () => {
           isVisible={isHeaderVisible}
           isScrolled={isScrolled}
         />
+
+        {/* ISLA GLOBAL PERSISTENTE DE AUDIO ("NOW PLAYING") */}
+        <AmbientAudioIsland />
 
         <ToastContainer toasts={toasts} onRemove={removeToast} />
         
@@ -323,6 +330,9 @@ const App: React.FC = () => {
           setHighContrast={setHighContrast}
         />
 
+        {/* BANDEJA APILADA DE OBRAS GUARDADAS -> MI RUTA */}
+        <SavedRouteTray savedArtIds={savedArtIds} />
+
         {/* MUSEUM DOCK - Updated for Dark Theme */}
         <BottomNavigation 
            onScan={handleOpenScanner} 
@@ -344,6 +354,7 @@ const App: React.FC = () => {
         />
         <QRScannerModal isOpen={isQRScannerOpen} onClose={() => setIsQRScannerOpen(false)} />
       </div>
+      </AmbientAudioProvider>
     </Router>
   );
 };

@@ -10,7 +10,8 @@ import {
   pressSquash,
   releaseRebound,
   triggerBookmarkBurst,
-  captureSharedArtworkOrigin
+  captureSharedArtworkOrigin,
+  flyThumbnailToSavedTray
 } from '../lib/gsapMotion';
 
 interface ArtCardProps {
@@ -70,6 +71,7 @@ const ArtCard: React.FC<ArtCardProps> = ({ artwork, isSaved, onToggleSave }) => 
 
     if (!isSaved && !prefersReducedMotion()) {
       triggerBookmarkBurst(bookmarkIconRef.current);
+      flyThumbnailToSavedTray(artwork.imageUrl, cardFrameRef.current);
       if (rippleRef.current) {
         gsap.fromTo(
           rippleRef.current,

@@ -18,7 +18,7 @@ import {
 import { UserRole } from '../types';
 import { ARTWORKS_DATA } from '../data/artworks';
 import Footer from '../components/Footer';
-import { generateTourScript, textToSpeech, getPreloadedAudioPath } from '../services/geminiService';
+import { useAmbientAudio } from '../contexts/AmbientAudioContext';
 import OptimizedImage from '../components/OptimizedImage';
 import ArtworkDeepZoom from '../components/ArtworkDeepZoom';
 import { hapticService } from '../services/hapticService';
@@ -48,18 +48,18 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
 }) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const ambientAudio = useAmbientAudio();
 
-  const [isAudioPlaying, setIsAudioPlaying] = useState(false);
-  const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [useSimpleText, setUseSimpleText] = useState(easyReading);
   const [copiedShare, setCopiedShare] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const heroFrameRef = useRef<HTMLDivElement | null>(null);
   const detailColumnRef = useRef<HTMLDivElement | null>(null);
 
   const artwork = ARTWORKS_DATA.find((a) => a.id === id);
   const isSaved = artwork ? savedArtIds.includes(artwork.id) : false;
+  const isThisArtworkActive = Boolean(artwork && ambientAudio.activeArtwork?.id === artwork.id);
+  const isAudioPlaying = isThisArtworkActive && ambientAudio.isPlaying;
+  const isGeneratingAudio = isThisArtworkActive && ambientAudio.isLoadingAudio;
 
   useEffect(() => {
     setUseSimpleText(easyReading);
@@ -104,21 +104,9 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
   }, [id]);
 
   useEffect(() => {
-    setIsAudioPlaying(false);
-    setAudioUrl(null);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
     if (id && onVisit) {
       onVisit(id);
     }
-    return () => {
-      if (audioRef.current) audioRef.current.pause();
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
   }, [id]);
 
   if (!artwork) {
@@ -151,84 +139,13 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
       (a.period === artwork.period || a.tags.some((t) => artwork.tags.includes(t)))
   ).slice(0, 5);
 
-  const handleAudioEnded = () => setIsAudioPlaying(false);
-
-  const playSpeechFallback = (text: string) => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'es-ES';
-      utterance.rate = 0.95;
-      utterance.onend = () => setIsAudioPlaying(false);
-      utterance.onerror = () => setIsAudioPlaying(false);
-      window.speechSynthesis.speak(utterance);
-      setIsAudioPlaying(true);
-    }
-  };
-
   const handlePrimaryAction = async () => {
     hapticService.light();
     if (userRole === 'teacher') {
       onToggleSave(artwork.id);
       return;
     }
-
-    if (isAudioPlaying) {
-      audioRef.current?.pause();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      setIsAudioPlaying(false);
-      return;
-    }
-
-    if (audioRef.current && audioUrl && !isGeneratingAudio) {
-      audioRef.current.play();
-      setIsAudioPlaying(true);
-      return;
-    }
-
-    setIsGeneratingAudio(true);
-    try {
-      const preloadedUrl = getPreloadedAudioPath(artwork.id, 'Aoede');
-      let hasPreloaded = false;
-      try {
-        const headRes = await fetch(preloadedUrl, { method: 'HEAD' });
-        const contentType = headRes.headers.get('content-type') || '';
-        hasPreloaded = headRes.ok && !contentType.includes('text/html');
-      } catch {
-        hasPreloaded = false;
-      }
-
-      if (hasPreloaded) {
-        setAudioUrl(preloadedUrl);
-        setTimeout(() => {
-          if (audioRef.current) {
-            audioRef.current.play();
-            setIsAudioPlaying(true);
-          }
-        }, 50);
-        return;
-      }
-
-      const script = await generateTourScript(artwork, 'student');
-      const url = await textToSpeech(script);
-      if (url) {
-        setAudioUrl(url);
-        setTimeout(() => {
-          if (audioRef.current) {
-            audioRef.current.play();
-            setIsAudioPlaying(true);
-          }
-        }, 100);
-      } else {
-        playSpeechFallback(`${artwork.title}, de ${artwork.artist}. ${activeDescription}`);
-      }
-    } catch {
-      playSpeechFallback(`${artwork.title}, de ${artwork.artist}. ${activeDescription}`);
-    } finally {
-      setIsGeneratingAudio(false);
-    }
+    await ambientAudio.playSingleArtwork(artwork, userRole);
   };
 
   const handleShare = async () => {
@@ -253,8 +170,6 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
 
   return (
     <div className="bg-mnac-bg min-h-screen text-mnac-textPrimary pb-24 md:pb-0">
-      {audioUrl && <audio ref={audioRef} src={audioUrl} onEnded={handleAudioEnded} />}
-
       {/* Floating Top Controls */}
       <div className="fixed top-20 md:top-24 left-0 w-full px-5 sm:px-6 md:px-12 z-40 pointer-events-none flex justify-between items-center">
         <button
@@ -302,9 +217,10 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
       <div className="pt-28 md:pt-32 pb-10 px-5 sm:px-6 md:px-12 max-w-[1920px] mx-auto">
         <div className="flex flex-col lg:flex-row gap-8 lg:gap-16 items-start">
           
-          {/* IMAGE COLUMN WITH SHARED-ELEMENT DESTINATION & DEEP-ZOOM LOUPE */}
+          {/* IMAGE COLUMN WITH SHARED-ELEMENT DESTINATION, DEEP-ZOOM LOUPE & X-RAY HOTSPOTS */}
           <div ref={heroFrameRef} className="w-full lg:w-1/2 will-change-transform">
             <ArtworkDeepZoom
+              artworkId={artwork.id}
               src={artwork.imageUrl}
               alt={artwork.title}
               badgeText={`${artwork.period} · ${artwork.year}`}

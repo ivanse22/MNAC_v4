@@ -3,17 +3,11 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { TOURS_DATA } from '../data/tours';
 import { ARTWORKS_DATA } from '../data/artworks';
 import { ARTWORK_LOCATIONS, LEVEL_INFO } from '../data/museumMap';
-import {
-  generateTourScript,
-  textToSpeech,
-  getPreloadedAudioPath,
-  getVoiceDisplayName,
-  TTS_VOICES,
-  TtsVoiceName
-} from '../services/geminiService';
+import { TTS_VOICES } from '../services/geminiService';
 import { Itinerary, UserRole } from '../types';
 import {
   X,
+  ChevronDown,
   Play,
   Pause,
   SkipForward,
@@ -29,6 +23,7 @@ import {
 } from 'lucide-react';
 import HairlineMuseumMap, { MuseumPoint } from '../components/HairlineMuseumMap';
 import { hapticService } from '../services/hapticService';
+import { useAmbientAudio } from '../contexts/AmbientAudioContext';
 import {
   gsap,
   prefersReducedMotion,
@@ -41,50 +36,13 @@ interface TourPlayerProps {
   userRole: UserRole;
 }
 
-const SPEEDS = [0.9, 1, 1.2] as const;
-
-function pickBestSpanishVoice(): { voice: SpeechSynthesisVoice | null; label: string } {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return { voice: null, label: 'Texto' };
-  }
-  const voices = window.speechSynthesis.getVoices();
-  const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
-  if (esVoices.length === 0) return { voice: null, label: 'Voz del Sistema' };
-
-  const preferredKeywords = [
-    'natural',
-    'neural',
-    'enhanced',
-    'premium',
-    'mónica',
-    'monica',
-    'jorge',
-    'paulina',
-    'luciana',
-    'elena',
-    'google español'
-  ];
-
-  const scored = esVoices
-    .map((v) => {
-      const nameLower = v.name.toLowerCase();
-      let score = v.lang.toLowerCase() === 'es-es' ? 10 : 5;
-      preferredKeywords.forEach((kw, idx) => {
-        if (nameLower.includes(kw)) score += 30 - idx;
-      });
-      if (!v.localService) score += 8;
-      return { v, score };
-    })
-    .sort((a, b) => b.score - a.score);
-
-  const chosen = scored[0].v;
-  return { voice: chosen, label: chosen.name.replace(/Apple |Microsoft |Google /g, '').slice(0, 22) };
-}
+const SPEEDS = [0.9, 1, 1.2];
 
 const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const { tourId } = useParams<{ tourId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const ambientAudio = useAmbientAudio();
 
   const [currentTour, setCurrentTour] = useState<Itinerary | undefined>(() => {
     const stateTour = (location.state as { customTour?: Itinerary } | null)?.customTour;
@@ -100,47 +58,59 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     return TOURS_DATA.find((t) => t.id === tourId);
   });
 
+  // Si regresamos desde la Isla Ambiental al mismo tour, mantener la parada exacta sin reiniciar
+  const [currentStopIndex, setCurrentStopIndex] = useState<number>(() => {
+    if (currentTour && ambientAudio.activeTour?.id === currentTour.id) {
+      return ambientAudio.stopIndex;
+    }
+    return 0;
+  });
+
   useEffect(() => {
-    const stateTour = (location.state as any)?.customTour;
+    const stateTour = (location.state as { customTour?: Itinerary } | null)?.customTour;
     if (tourId === 'custom') {
       if (stateTour) {
         setCurrentTour(stateTour);
-        setCurrentStopIndex(0);
+        if (ambientAudio.activeTour?.id !== stateTour.id) setCurrentStopIndex(0);
         return;
       }
       const stored = localStorage.getItem('custom_tour_data');
       if (stored) {
-        setCurrentTour(JSON.parse(stored));
-        setCurrentStopIndex(0);
+        const parsed = JSON.parse(stored) as Itinerary;
+        setCurrentTour(parsed);
+        if (ambientAudio.activeTour?.id !== parsed.id) setCurrentStopIndex(0);
       } else {
         navigate('/tours');
       }
     } else {
-      setCurrentTour(TOURS_DATA.find((t) => t.id === tourId));
-      setCurrentStopIndex(0);
+      const found = TOURS_DATA.find((t) => t.id === tourId);
+      setCurrentTour(found);
+      if (found && ambientAudio.activeTour?.id === found.id) {
+        setCurrentStopIndex(ambientAudio.stopIndex);
+      } else {
+        setCurrentStopIndex(0);
+      }
     }
   }, [tourId, navigate, location.state]);
 
-  const [currentStopIndex, setCurrentStopIndex] = useState(0);
+  // Sincronizar con cambios de parada disparados desde AmbientAudioContext
+  useEffect(() => {
+    if (currentTour && ambientAudio.activeTour?.id === currentTour.id) {
+      setCurrentStopIndex(ambientAudio.stopIndex);
+    }
+  }, [ambientAudio.stopIndex, ambientAudio.activeTour?.id, currentTour]);
+
+  // Iniciar o continuar reproducción en el motor global persistente
+  useEffect(() => {
+    if (!currentTour) return;
+    ambientAudio.startTourPlayback(currentTour, currentStopIndex, userRole);
+  }, [currentTour, currentStopIndex, userRole]);
+
   const [viewMode, setViewMode] = useState<'artwork' | 'map'>('artwork');
-
-  // Audio & Voice state
-  const [selectedVoice, setSelectedVoice] = useState<TtsVoiceName>('Aoede');
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [showVoiceSettings, setShowVoiceSettings] = useState(false);
-
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [script, setScript] = useState<string>('');
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [voiceEngineLabel, setVoiceEngineLabel] = useState<string>('Voz Neuronal · Elvira');
-
-  const [isGeneratingScript, setIsGeneratingScript] = useState(true);
-  const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubPreviewPct, setScrubPreviewPct] = useState(0);
 
-  // Retener montaje del popover Narrador & Velocidad para salida simétrica (Item #6)
   const [renderVoicePopover, setRenderVoicePopover] = useState(false);
   const [voicePopoverActive, setVoicePopoverActive] = useState(false);
 
@@ -163,7 +133,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const [mapScale, setMapScale] = useState(1);
   const [mapPan, setMapPan] = useState({ x: 0, y: 0 });
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const scrubberRef = useRef<HTMLDivElement | null>(null);
   const artworkStageRef = useRef<HTMLDivElement | null>(null);
   const playBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -185,6 +154,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
       }
     );
   }, [currentStopIndex, viewMode]);
+
   const swipeRef = useRef<{
     active: boolean;
     lockedAxis: 'none' | 'x' | 'y';
@@ -193,13 +163,16 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     startTime: number;
     lastDx: number;
   }>({ active: false, lockedAxis: 'none', startX: 0, startY: 0, startTime: 0, lastDx: 0 });
-  const scriptCacheRef = useRef<Map<string, string>>(new Map());
-  const speechTimerRef = useRef<number | null>(null);
-  const usingSpeechFallbackRef = useRef(false);
 
   const currentArtworkId = currentTour?.stops[currentStopIndex];
   const currentArtwork = ARTWORKS_DATA.find((a) => a.id === currentArtworkId);
   const currentLocation = currentArtworkId ? ARTWORK_LOCATIONS[currentArtworkId] : undefined;
+
+  useEffect(() => {
+    if (currentLocation) {
+      setMapLevel(currentLocation.level);
+    }
+  }, [currentLocation]);
 
   const nextArtworkId =
     currentTour && currentStopIndex < currentTour.stops.length - 1
@@ -208,7 +181,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
   const nextArtwork = nextArtworkId ? ARTWORKS_DATA.find((a) => a.id === nextArtworkId) : undefined;
   const nextLocation = nextArtworkId ? ARTWORK_LOCATIONS[nextArtworkId] : undefined;
 
-  // Build map points & ordered tour path for HairlineMuseumMap
   const { tourMapPoints, tourRoutePoints } = useMemo(() => {
     if (!currentTour) return { tourMapPoints: [], tourRoutePoints: [] };
     const pts: MuseumPoint[] = [];
@@ -240,176 +212,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     return { tourMapPoints: pts, tourRoutePoints: route };
   }, [currentTour, currentStopIndex]);
 
-  // Keep map floor aligned with current stop
-  useEffect(() => {
-    if (currentLocation) {
-      setMapLevel(currentLocation.level);
-    }
-  }, [currentStopIndex, currentLocation]);
-
-  const stopSpeechSynthesis = () => {
-    if (speechTimerRef.current) {
-      window.clearInterval(speechTimerRef.current);
-      speechTimerRef.current = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-  };
-
-  const startSpeechFallback = (textToRead: string, speed: number) => {
-    stopSpeechSynthesis();
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-    usingSpeechFallbackRef.current = true;
-    const { voice, label } = pickBestSpanishVoice();
-    setVoiceEngineLabel(`Voz Neuronal · ${label}`);
-
-    const utterance = new SpeechSynthesisUtterance(textToRead);
-    if (voice) utterance.voice = voice;
-    utterance.lang = voice?.lang || 'es-ES';
-    utterance.rate = speed;
-    utterance.pitch = 1.0;
-
-    const estimatedMs = Math.max(4000, (textToRead.length / 13) * 1000 / speed);
-    const startTs = performance.now();
-
-    speechTimerRef.current = window.setInterval(() => {
-      const pct = Math.min(98, ((performance.now() - startTs) / estimatedMs) * 100);
-      setProgress(pct);
-    }, 150);
-
-    utterance.onend = () => {
-      if (speechTimerRef.current) window.clearInterval(speechTimerRef.current);
-      setIsPlaying(false);
-      setProgress(100);
-    };
-    utterance.onerror = () => {
-      if (speechTimerRef.current) window.clearInterval(speechTimerRef.current);
-      setIsPlaying(false);
-    };
-
-    window.speechSynthesis.speak(utterance);
-    setIsPlaying(true);
-  };
-
-  // Load stop script + TTS audio & preload next stop
-  useEffect(() => {
-    if (!currentArtwork) return;
-    let cancelled = false;
-    let createdBlobUrl: string | null = null;
-
-    const loadContent = async () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-      }
-      stopSpeechSynthesis();
-      usingSpeechFallbackRef.current = false;
-      setIsPlaying(false);
-      setAudioUrl(null);
-      setProgress(0);
-
-      const narratorName = getVoiceDisplayName(selectedVoice);
-      const preloadedUrl = getPreloadedAudioPath(currentArtwork.id, selectedVoice);
-      let hasPreloadedAudio = false;
-      try {
-        const headRes = await fetch(preloadedUrl, { method: 'HEAD' });
-        const contentType = headRes.headers.get('content-type') || '';
-        hasPreloadedAudio = headRes.ok && !contentType.includes('text/html');
-      } catch {
-        hasPreloadedAudio = false;
-      }
-      if (cancelled) return;
-
-      if (hasPreloadedAudio) {
-        const curatedScript = `${currentArtwork.title}, de ${currentArtwork.artist}, año ${currentArtwork.year}. ${currentArtwork.description}`;
-        setScript(curatedScript);
-        setIsGeneratingScript(false);
-        usingSpeechFallbackRef.current = false;
-        setVoiceEngineLabel(`Voz Neuronal · ${narratorName}`);
-        setAudioUrl(preloadedUrl);
-        setIsPlaying(true);
-        setIsGeneratingAudio(false);
-        return;
-      }
-
-      const cacheKey = `${currentArtwork.id}-${userRole || 'visitor'}`;
-      let text = scriptCacheRef.current.get(cacheKey);
-      if (!text) {
-        setIsGeneratingScript(true);
-        text = await generateTourScript(currentArtwork, userRole);
-        if (cancelled) return;
-        scriptCacheRef.current.set(cacheKey, text);
-      }
-      setScript(text);
-      setIsGeneratingScript(false);
-
-      // Generate expressive Gemini TTS audio
-      setIsGeneratingAudio(true);
-      const url = await textToSpeech(text, selectedVoice);
-      if (cancelled) {
-        if (url) URL.revokeObjectURL(url);
-        return;
-      }
-
-      if (url) {
-        createdBlobUrl = url;
-        usingSpeechFallbackRef.current = false;
-        setVoiceEngineLabel(`Gemini 2.5 TTS · ${narratorName}`);
-        setAudioUrl(url);
-        setIsPlaying(true);
-      } else {
-        // Fallback to best Spanish neural browser voice (never silent)
-        startSpeechFallback(text, playbackSpeed);
-      }
-      setIsGeneratingAudio(false);
-
-      // Preload next stop script in background
-      if (nextArtwork) {
-        const nextKey = `${nextArtwork.id}-${userRole || 'visitor'}`;
-        if (!scriptCacheRef.current.has(nextKey)) {
-          generateTourScript(nextArtwork, userRole).then((nextText) => {
-            scriptCacheRef.current.set(nextKey, nextText);
-          });
-        }
-      }
-    };
-
-    loadContent();
-
-    return () => {
-      cancelled = true;
-      stopSpeechSynthesis();
-      if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
-    };
-  }, [currentStopIndex, currentArtwork, userRole, selectedVoice]);
-
-  // Sync HTML5 audio playback & speed
-  useEffect(() => {
-    if (!audioRef.current || usingSpeechFallbackRef.current) return;
-    audioRef.current.playbackRate = playbackSpeed;
-
-    if (isPlaying) {
-      const playPromise = audioRef.current.play();
-      if (playPromise !== undefined) {
-        playPromise.catch(() => setIsPlaying(false));
-      }
-    } else {
-      audioRef.current.pause();
-    }
-  }, [isPlaying, audioUrl, playbackSpeed]);
-
-  const handleTimeUpdate = () => {
-    if (audioRef.current && audioRef.current.duration) {
-      setAudioDuration(audioRef.current.duration);
-      if (!isScrubbing) {
-        const p = (audioRef.current.currentTime / audioRef.current.duration) * 100;
-        setProgress(p || 0);
-      }
-    }
-  };
-
   const formatSeconds = (secs: number) => {
     if (!Number.isFinite(secs) || secs < 0) return '0:00';
     const m = Math.floor(secs / 60);
@@ -422,13 +224,30 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     if (!bar) return;
     const rect = bar.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    setProgress(ratio * 100);
-    if (audioRef.current && audioRef.current.duration) {
-      audioRef.current.currentTime = ratio * audioRef.current.duration;
+    const pct = ratio * 100;
+    setScrubPreviewPct(pct);
+    ambientAudio.seekToPercent(pct);
+  };
+
+  const handleSelectStop = (index: number) => {
+    if (!currentTour || index < 0 || index >= currentTour.stops.length) return;
+    hapticService.light();
+    setCurrentStopIndex(index);
+    ambientAudio.selectStop(index);
+  };
+
+  const handleNext = () => {
+    if (currentTour && currentStopIndex < currentTour.stops.length - 1) {
+      handleSelectStop(currentStopIndex + 1);
     }
   };
 
-  // --- SWIPE HORIZONTAL 1:1 ENTRE PARADAS CON REBOTE ELÁSTICO GSAP ---
+  const handlePrev = () => {
+    if (currentStopIndex > 0) {
+      handleSelectStop(currentStopIndex - 1);
+    }
+  };
+
   const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1 || (e.target as HTMLElement).closest('button, a')) return;
     if (artworkStageRef.current) gsap.killTweensOf(artworkStageRef.current);
@@ -480,59 +299,12 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     if (lockedAxis !== 'x') return;
 
     const elapsed = Math.max(1, performance.now() - startTime);
-    const velocity = lastDx / elapsed; // px/ms
+    const velocity = lastDx / elapsed;
 
     if ((lastDx < -65 || velocity < -0.4) && currentStopIndex < currentTour.stops.length - 1) {
       handleNext();
     } else if ((lastDx > 65 || velocity > 0.4) && currentStopIndex > 0) {
       handlePrev();
-    }
-  };
-
-  const handleAudioEnded = () => {
-    setIsPlaying(false);
-    setProgress(100);
-  };
-
-  const togglePlay = () => {
-    if (isGeneratingScript || isGeneratingAudio) return;
-    hapticService.light();
-
-    if (usingSpeechFallbackRef.current) {
-      if (isPlaying) {
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          window.speechSynthesis.pause();
-        }
-        setIsPlaying(false);
-      } else {
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-          setIsPlaying(true);
-        } else if (script) {
-          startSpeechFallback(script, playbackSpeed);
-        }
-      }
-      return;
-    }
-
-    setIsPlaying((prev) => !prev);
-  };
-
-  const handleSelectStop = (index: number) => {
-    if (!currentTour || index < 0 || index >= currentTour.stops.length) return;
-    hapticService.light();
-    setCurrentStopIndex(index);
-  };
-
-  const handleNext = () => {
-    if (currentTour && currentStopIndex < currentTour.stops.length - 1) {
-      handleSelectStop(currentStopIndex + 1);
-    }
-  };
-
-  const handlePrev = () => {
-    if (currentStopIndex > 0) {
-      handleSelectStop(currentStopIndex - 1);
     }
   };
 
@@ -544,21 +316,17 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
     );
   }
 
+  const displayedProgress = isScrubbing ? scrubPreviewPct : ambientAudio.progress;
+  const audioDuration = ambientAudio.duration;
+  const isPlaying = ambientAudio.isPlaying;
+  const isGeneratingAudio = ambientAudio.isLoadingAudio;
+  const script =
+    ambientAudio.script ||
+    `${currentArtwork.title}, de ${currentArtwork.artist}, año ${currentArtwork.year}. ${currentArtwork.description}`;
+
   return (
     <div className="fixed inset-0 z-[100] bg-mnac-bg text-mnac-textPrimary flex flex-col animate-fade-in">
-      {audioUrl && (
-        <audio
-          ref={audioRef}
-          src={audioUrl}
-          onLoadedMetadata={() => {
-            if (audioRef.current?.duration) setAudioDuration(audioRef.current.duration);
-          }}
-          onTimeUpdate={handleTimeUpdate}
-          onEnded={handleAudioEnded}
-        />
-      )}
-
-      {/* BACKGROUND ARTWORK WITH KEYED CROSSFADE (Item #3) */}
+      {/* BACKGROUND ARTWORK WITH KEYED CROSSFADE */}
       <div
         className={`absolute inset-0 z-0 transition-opacity duration-300 ${
           viewMode === 'artwork' ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -573,7 +341,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
         <div className="absolute inset-0 bg-gradient-to-t from-mnac-bg via-mnac-bg/45 to-black/50" />
       </div>
 
-      {/* TOP BAR: STOP BADGE, SLIDING VIEW PILL (OBRA | MAPA), CLOSE */}
+      {/* TOP BAR: STOP BADGE, SLIDING VIEW PILL (OBRA | MAPA), MINIMIZE TO ISLAND & CLOSE */}
       <div className="relative z-30 flex justify-between items-center gap-3 px-4 pt-safe pb-3 sm:px-6 md:px-8">
         <div className="flex items-center gap-2 bg-mnac-surface/90 backdrop-blur-md px-3.5 py-2 rounded-full border border-white/10">
           <div className="w-2 h-2 rounded-full bg-mnac-accent animate-pulse" />
@@ -582,7 +350,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
           </span>
         </div>
 
-        {/* Sliding Pill Switcher: Obra | Mapa de Ruta */}
+        {/* Sliding Pill Switcher: Obra | Mapa */}
         <div className="relative grid grid-cols-2 p-1 rounded-full bg-mnac-surface/90 backdrop-blur-md border border-white/10">
           <div
             aria-hidden="true"
@@ -613,20 +381,44 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
           </button>
         </div>
 
-        <button
-          onClick={() => {
-            hapticService.light();
-            stopSpeechSynthesis();
-            navigate(-1);
-          }}
-          aria-label="Cerrar recorrido"
-          className="w-11 h-11 flex items-center justify-center rounded-full bg-mnac-surface/90 hover:bg-white/15 backdrop-blur-md active:scale-90 transition-transform border border-white/10 text-white shrink-0"
-        >
-          <X size={20} />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Minimizar a Isla Ambiental (sigue sonando mientras navegas) */}
+          <button
+            type="button"
+            onPointerDown={(e) => pressSquash(e.currentTarget)}
+            onPointerUp={(e) => releaseRebound(e.currentTarget)}
+            onPointerLeave={(e) => releaseRebound(e.currentTarget)}
+            onClick={() => {
+              hapticService.light();
+              navigate(-1);
+            }}
+            aria-label="Minimizar a Isla de Audio"
+            title="Minimizar y seguir escuchando"
+            className="w-10 h-10 flex items-center justify-center rounded-full bg-mnac-surface/90 hover:bg-white/15 backdrop-blur-md border border-white/10 text-white"
+          >
+            <ChevronDown size={19} />
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => pressSquash(e.currentTarget)}
+            onPointerUp={(e) => releaseRebound(e.currentTarget)}
+            onPointerLeave={(e) => releaseRebound(e.currentTarget)}
+            onClick={() => {
+              hapticService.light();
+              ambientAudio.dismissAudio();
+              navigate(-1);
+            }}
+            aria-label="Finalizar recorrido"
+            title="Cerrar recorrido"
+            className="w-10 h-10 flex items-center justify-center rounded-full bg-mnac-surface/90 hover:bg-white/15 backdrop-blur-md border border-white/10 text-white"
+          >
+            <X size={19} />
+          </button>
+        </div>
       </div>
 
-      {/* MIDDLE AREA: SWITCHES CLEANLY BETWEEN ARTWORK (WITH 1:1 SWIPE) & INTERACTIVE ROUTE MAP */}
+      {/* MIDDLE AREA */}
       {viewMode === 'artwork' ? (
         <div
           onTouchStart={handleStageTouchStart}
@@ -649,7 +441,9 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                 className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-mnac-surface/90 backdrop-blur-md border border-white/15 text-[11px] font-bold uppercase tracking-wider text-white mb-4 active:scale-95 transition-transform"
               >
                 <MapPin size={13} className="text-mnac-accent" />
-                <span>{currentLocation.roomCode} · {currentLocation.wing}</span>
+                <span>
+                  {currentLocation.roomCode} · {currentLocation.wing}
+                </span>
                 <span className="text-mnac-accent">Ver mapa →</span>
               </button>
             )}
@@ -663,7 +457,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
         </div>
       ) : (
         <div className="flex-1 relative z-10 flex flex-col overflow-hidden animate-crossfade">
-          {/* Interactive Tour Blueprint */}
           <div className="flex-1 relative min-h-0">
             <HairlineMuseumMap
               points={tourMapPoints}
@@ -682,7 +475,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
               tourRoutePoints={tourRoutePoints}
             />
 
-            {/* Level Pill on Map */}
             <div className="absolute top-2 left-4 right-4 flex items-center justify-between pointer-events-none">
               <div className="pointer-events-auto flex items-center gap-1 bg-mnac-surface/95 backdrop-blur-md border border-white/15 rounded-full p-1">
                 {([0, 1] as const).map((lvl) => (
@@ -706,13 +498,13 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             </div>
           </div>
 
-          {/* Next-Stop Wayfinding Strip & Stop Selector */}
           <div className="px-4 sm:px-6 pb-3 space-y-2.5 max-w-4xl mx-auto w-full">
             {nextArtwork && nextLocation ? (
               <div className="p-3.5 rounded-2xl bg-mnac-surface/95 border border-white/12 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-mnac-accent mb-0.5">
-                    <Navigation size={11} /> Siguiente parada ({currentStopIndex + 2}/{currentTour.stops.length}) · {nextLocation.walkTime}
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-mnac-accent mb-0.5 tabular-nums">
+                    <Navigation size={11} /> Siguiente parada ({currentStopIndex + 2}/
+                    {currentTour.stops.length}) · {nextLocation.walkTime}
                   </div>
                   <p className="text-xs font-semibold text-white truncate">
                     {nextArtwork.title} — {nextLocation.roomCode} ({nextLocation.wing})
@@ -734,7 +526,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
               </div>
             )}
 
-            {/* Tap-to-jump Stop Pills */}
             <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
               {tourMapPoints.map((pt, idx) => {
                 const isCurrent = idx === currentStopIndex;
@@ -759,7 +550,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
 
       {/* BOTTOM AUDIO PLAYER DOCK */}
       <div className="relative z-20 bg-mnac-surface/95 backdrop-blur-xl border-t border-white/10 px-5 pb-safe pt-5 md:px-12 rounded-t-2xl shadow-[0_-16px_40px_rgba(0,0,0,0.5)]">
-        {/* Magnetic Audio Scrubber with 36px Hitbox & Live Time Pill (Item C) */}
+        {/* Magnetic Audio Scrubber */}
         <div
           ref={scrubberRef}
           style={{ touchAction: 'none' }}
@@ -782,15 +573,15 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
           onPointerCancel={() => setIsScrubbing(false)}
           className="absolute -top-4 left-0 w-full h-9 flex items-center cursor-pointer group z-30"
         >
-          {/* Floating Live Time Pill while scrubbing */}
           {isScrubbing && audioDuration > 0 && (
             <div
               style={{
-                left: `${Math.max(8, Math.min(92, progress))}%`
+                left: `${Math.max(8, Math.min(92, displayedProgress))}%`
               }}
               className="absolute -top-7 -translate-x-1/2 px-2.5 py-1 rounded-full bg-black/90 border border-white/15 text-[10px] font-mono font-bold text-white tabular-nums shadow-xl pointer-events-none whitespace-nowrap"
             >
-              {formatSeconds((progress / 100) * audioDuration)} / {formatSeconds(audioDuration)}
+              {formatSeconds((displayedProgress / 100) * audioDuration)} /{' '}
+              {formatSeconds(audioDuration)}
             </div>
           )}
 
@@ -802,7 +593,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             <div
               className="h-full bg-mnac-accent relative"
               style={{
-                width: `${progress}%`,
+                width: `${displayedProgress}%`,
                 transition: isScrubbing ? 'none' : 'width 150ms linear'
               }}
             >
@@ -816,18 +607,25 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
         </div>
 
         <div className="max-w-4xl mx-auto pb-3">
-          {/* Script Preview (Compact in Map mode, Full in Artwork mode) */}
-          <div className={`${viewMode === 'map' ? 'mb-3' : 'mb-5 min-h-[64px]'} flex items-center justify-center`}>
-            {isGeneratingScript ? (
+          <div
+            className={`${
+              viewMode === 'map' ? 'mb-3' : 'mb-5 min-h-[64px]'
+            } flex items-center justify-center`}
+          >
+            {isGeneratingAudio ? (
               <div className="flex items-center gap-2.5 text-mnac-accent animate-pulse">
                 <Sparkles size={16} />
-                <span className="text-xs font-bold uppercase tracking-widest">Preparando narración...</span>
+                <span className="text-xs font-bold uppercase tracking-widest">
+                  Preparando narración...
+                </span>
               </div>
             ) : (
               <p
                 key={currentArtwork.id}
                 className={`text-center text-mnac-textPrimary/90 leading-relaxed font-light max-w-2xl mx-auto animate-crossfade ${
-                  viewMode === 'map' ? 'text-xs line-clamp-2' : 'text-sm md:text-base line-clamp-3 md:line-clamp-none'
+                  viewMode === 'map'
+                    ? 'text-xs line-clamp-2'
+                    : 'text-sm md:text-base line-clamp-3 md:line-clamp-none'
                 }`}
               >
                 "{script}"
@@ -835,7 +633,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             )}
           </div>
 
-          {/* Voice & Speed Popover Anchored to Bottom-Right Trigger (Item #6) */}
           {renderVoicePopover && (
             <div
               style={{
@@ -860,10 +657,10 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                       key={spd}
                       onClick={() => {
                         hapticService.light();
-                        setPlaybackSpeed(spd);
+                        ambientAudio.setSpeed(spd);
                       }}
                       className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums border active:scale-95 transition-all ${
-                        playbackSpeed === spd
+                        ambientAudio.playbackSpeed === spd
                           ? 'bg-mnac-accent text-white border-mnac-accent'
                           : 'bg-mnac-surface text-mnac-textSecondary border-white/10'
                       }`}
@@ -880,10 +677,10 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                     key={v.id}
                     onClick={() => {
                       hapticService.light();
-                      setSelectedVoice(v.id);
+                      ambientAudio.setVoice(v.id);
                     }}
                     className={`p-2.5 rounded-xl border text-left active:scale-[0.98] transition-all ${
-                      selectedVoice === v.id
+                      ambientAudio.selectedVoice === v.id
                         ? 'bg-mnac-accent/15 border-mnac-accent text-white'
                         : 'bg-mnac-surface border-white/10 text-mnac-textSecondary hover:text-white'
                     }`}
@@ -896,7 +693,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             </div>
           )}
 
-          {/* Main Playback Controls with Morphing Play/Pause */}
+          {/* Main Playback Controls */}
           <div className="flex items-center justify-center gap-8 md:gap-12">
             <button
               onClick={handlePrev}
@@ -912,8 +709,11 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
               onPointerDown={(e) => pressSquash(e.currentTarget)}
               onPointerUp={(e) => releaseRebound(e.currentTarget)}
               onPointerLeave={(e) => releaseRebound(e.currentTarget)}
-              onClick={togglePlay}
-              disabled={isGeneratingScript || isGeneratingAudio}
+              onClick={() => {
+                hapticService.light();
+                ambientAudio.togglePlay();
+              }}
+              disabled={isGeneratingAudio}
               aria-label={isPlaying ? 'Pausar audioguía' : 'Reproducir audioguía'}
               className="relative w-16 h-16 bg-mnac-accent text-white rounded-full flex items-center justify-center shadow-lg disabled:opacity-50 will-change-transform"
             >
@@ -949,7 +749,6 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
             </button>
           </div>
 
-          {/* Footer Metadata + Contextual Palau Question + Voice Switcher Trigger */}
           <div className="mt-4 flex justify-between items-center gap-2 text-[11px] text-mnac-textSecondary font-semibold">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -968,13 +767,7 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                   type="button"
                   onClick={() => {
                     hapticService.light();
-                    if (isPlaying) {
-                      audioRef.current?.pause();
-                      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                        window.speechSynthesis.cancel();
-                      }
-                      setIsPlaying(false);
-                    }
+                    if (isPlaying) ambientAudio.togglePlay();
                     window.dispatchEvent(
                       new CustomEvent('mnac-open-palau-sheet', {
                         detail: { artworkId: currentArtwork.id }
@@ -997,7 +790,9 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
               className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-mnac-bg border border-white/10 hover:border-white/25 text-white transition-colors shrink-0"
             >
               <Volume2 size={13} className="text-mnac-accent" />
-              <span className="truncate max-w-[140px] sm:max-w-[175px]">{voiceEngineLabel}</span>
+              <span className="truncate max-w-[140px] sm:max-w-[175px]">
+                {ambientAudio.voiceEngineLabel}
+              </span>
               <SlidersHorizontal size={11} className="opacity-70" />
             </button>
           </div>
