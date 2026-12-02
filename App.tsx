@@ -21,6 +21,7 @@ import { AccessibilityProvider, useAccessibility } from './contexts/Accessibilit
 import AmbientAudioIsland from './components/AmbientAudioIsland';
 import SavedRouteTray from './components/SavedRouteTray';
 import RouteSkeleton from './components/RouteSkeleton';
+import MnacOvertureIntro from './components/MnacOvertureIntro';
 
 // Rutas secundarias cargadas bajo demanda (code-splitting)
 const GalleryPage = lazy(() => import('./pages/GalleryPage'));
@@ -72,6 +73,28 @@ const AppShell: React.FC = () => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatArtworkOverride, setChatArtworkOverride] = useState<string | undefined>(undefined);
   const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
+  const [showOverture, setShowOverture] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('mnac_overture_seen_v2') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [overtureKey, setOvertureKey] = useState(0);
+
+  const handleCompleteOverture = () => {
+    try {
+      sessionStorage.setItem('mnac_overture_seen_v2', '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+    setShowOverture(false);
+  };
+
+  const handleReplayOverture = () => {
+    setOvertureKey((k) => k + 1);
+    setShowOverture(true);
+  };
 
   // Scroll & Header State
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
@@ -195,12 +218,26 @@ const AppShell: React.FC = () => {
   }
 
   if (!userRole) {
-    return <WelcomePage onSelectRole={handleRoleSelect} />;
+    return (
+      <>
+        {showOverture && (
+          <MnacOvertureIntro key={overtureKey} onComplete={handleCompleteOverture} />
+        )}
+        <WelcomePage
+          onSelectRole={handleRoleSelect}
+          onReplayOverture={handleReplayOverture}
+          isOverturePlaying={showOverture}
+        />
+      </>
+    );
   }
 
   return (
     <Router>
       <AmbientAudioProvider userRole={userRole}>
+      {showOverture && (
+        <MnacOvertureIntro key={overtureKey} onComplete={handleCompleteOverture} />
+      )}
       {/* Dark Theme Base */}
       <div className={`min-h-screen relative transition-all duration-500 pb-40 bg-mnac-bg text-mnac-textPrimary`}>
         
