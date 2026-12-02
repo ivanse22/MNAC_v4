@@ -1,10 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Menu, User, WifiOff } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { UserRole } from '../types';
 import { hapticService } from '../services/hapticService';
-import { useAccessibility } from '../contexts/AccessibilityContext';
-import AccessibilityQuickMenu from './AccessibilityQuickMenu';
 
 interface HeaderProps {
   onOpenLeftMenu: () => void;
@@ -24,10 +22,6 @@ const Header: React.FC<HeaderProps> = ({
   const location = useLocation();
   const isHome = location.pathname === '/';
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [isA11yMenuOpen, setIsA11yMenuOpen] = useState(false);
-  const a11yWrapperRef = useRef<HTMLDivElement | null>(null);
-  const a11yTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const { activeCount, hasActiveCustomizations } = useAccessibility();
 
   useEffect(() => {
     const handleStatus = () => setIsOnline(navigator.onLine);
@@ -38,41 +32,6 @@ const Header: React.FC<HeaderProps> = ({
       window.removeEventListener('offline', handleStatus);
     };
   }, []);
-
-  // Cerrar popover al navegar
-  useEffect(() => {
-    setIsA11yMenuOpen(false);
-  }, [location.pathname]);
-
-  // Cerrar popover con Escape o clic fuera
-  useEffect(() => {
-    if (!isA11yMenuOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsA11yMenuOpen(false);
-        a11yTriggerRef.current?.focus();
-      }
-    };
-
-    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
-      if (
-        a11yWrapperRef.current &&
-        !a11yWrapperRef.current.contains(e.target as Node)
-      ) {
-        setIsA11yMenuOpen(false);
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
-    };
-  }, [isA11yMenuOpen]);
 
   // Updated Styles: Warm Charcoal Glass
   const headerClasses = !isHome || isScrolled
@@ -95,13 +54,11 @@ const Header: React.FC<HeaderProps> = ({
 
   const handleLeftMenu = () => {
     hapticService.medium();
-    setIsA11yMenuOpen(false);
     onOpenLeftMenu();
   };
 
   const handleRightMenu = () => {
     hapticService.medium();
-    setIsA11yMenuOpen(false);
     onOpenRightMenu();
   };
 
@@ -153,70 +110,20 @@ const Header: React.FC<HeaderProps> = ({
               </Link>
             </div>
 
-            {/* Derecha: Acceso Rápido Aa + Área Personal */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5">
-              <div ref={a11yWrapperRef} className="relative">
-                <button
-                  ref={a11yTriggerRef}
-                  type="button"
-                  onClick={() => {
-                    hapticService.light();
-                    setIsA11yMenuOpen((prev) => !prev);
-                  }}
-                  aria-label={
-                    hasActiveCustomizations
-                      ? `Ajustes de lectura y accesibilidad (${activeCount} activos)`
-                      : 'Ajustes de lectura y accesibilidad'
-                  }
-                  aria-expanded={isA11yMenuOpen}
-                  aria-haspopup="dialog"
-                  data-pill-active={isA11yMenuOpen ? 'true' : undefined}
-                  className={`relative min-w-[44px] min-h-[44px] px-2.5 rounded-full border flex items-center justify-center gap-1 text-xs font-bold tracking-tight transition-all active:scale-95 ${
-                    isA11yMenuOpen
-                      ? 'bg-mnac-accent border-mnac-accent text-white shadow-lg'
-                      : hasActiveCustomizations
-                      ? 'bg-mnac-surface/90 border-mnac-accent/70 text-white hover:border-mnac-accent'
-                      : 'border-mnac-secondary/25 text-mnac-secondary hover:border-mnac-accent hover:text-white'
-                  }`}
-                >
-                  <span aria-hidden="true" className="font-sans text-[13px] font-bold leading-none">
-                    Aa
-                  </span>
-                  {hasActiveCustomizations && !isA11yMenuOpen && (
-                    <span
-                      aria-hidden="true"
-                      className="w-2 h-2 rounded-full bg-mnac-accent shrink-0"
-                    />
-                  )}
-                </button>
-
-                {isA11yMenuOpen && (
-                  <div className="fixed right-4 top-[calc(max(20px,env(safe-area-inset-top))+4.25rem)] sm:absolute sm:right-0 sm:top-[calc(100%+0.65rem)] z-[110]">
-                    <AccessibilityQuickMenu
-                      variant="popover"
-                      onClose={() => {
-                        setIsA11yMenuOpen(false);
-                        a11yTriggerRef.current?.focus();
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <button 
-                 type="button"
-                 onClick={handleRightMenu}
-                 className="min-w-[44px] min-h-[44px] flex items-center gap-3 group active:scale-90 transition-transform p-2 -mr-2 hover:text-mnac-accent"
-                 aria-label="Abrir espacio personal"
-              >
-                 <span className="hidden md:block text-xs font-bold uppercase tracking-widest text-right text-mnac-secondary">
-                    {role === 'teacher' ? 'Área Docente' : 'Mi Espacio'}
-                 </span>
-                 <div className="p-1.5 rounded-full border border-mnac-secondary/30 group-hover:border-mnac-accent transition-colors">
-                    <User size={20} strokeWidth={2} />
-                 </div>
-              </button>
-            </div>
+            {/* Derecha: Área Personal */}
+            <button 
+               type="button"
+               onClick={handleRightMenu}
+               className="min-w-[44px] min-h-[44px] flex items-center gap-3 group active:scale-90 transition-transform p-2 -mr-2 hover:text-mnac-accent"
+               aria-label="Abrir espacio personal y accesibilidad"
+            >
+               <span className="hidden md:block text-xs font-bold uppercase tracking-widest text-right text-mnac-secondary">
+                  {role === 'teacher' ? 'Área Docente' : 'Mi Espacio'}
+               </span>
+               <div className="p-1.5 rounded-full border border-mnac-secondary/30 group-hover:border-mnac-accent transition-colors">
+                  <User size={20} strokeWidth={2} />
+               </div>
+            </button>
           </div>
         </div>
       </header>

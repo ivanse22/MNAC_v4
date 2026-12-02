@@ -13,7 +13,7 @@ import { useAccessibility, FontScaleLevel } from '../contexts/AccessibilityConte
 import { hapticService } from '../services/hapticService';
 
 interface AccessibilityQuickMenuProps {
-  variant?: 'popover' | 'embedded';
+  variant?: 'popover' | 'drawer' | 'embedded';
   onClose?: () => void;
 }
 
@@ -41,6 +41,8 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
   } = useAccessibility();
 
   const isPopover = variant === 'popover';
+  const isDrawer = variant === 'drawer';
+  const isVerticalCard = isPopover || isDrawer;
 
   return (
     <div
@@ -50,6 +52,8 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
       className={
         isPopover
           ? 'w-[calc(100vw-2rem)] sm:w-[360px] rounded-3xl bg-[#1A1A1A]/98 backdrop-blur-2xl border border-white/15 shadow-2xl p-5 text-mnac-textPrimary animate-modal-in'
+          : isDrawer
+          ? 'w-full rounded-3xl bg-mnac-surface/80 border border-white/12 p-5 text-mnac-textPrimary shadow-xl'
           : 'w-full rounded-3xl bg-mnac-surface border border-white/12 p-6 md:p-8 text-mnac-textPrimary shadow-xl'
       }
     >
@@ -153,7 +157,7 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
       </div>
 
       {/* Interruptores principales con semántica ARIA role="switch" */}
-      <div className={isPopover ? 'divide-y divide-white/10' : 'grid grid-cols-1 lg:grid-cols-3 gap-3 pt-4'}>
+      <div className={isVerticalCard ? 'divide-y divide-white/10' : 'grid grid-cols-1 lg:grid-cols-3 gap-3 pt-4'}>
         <SwitchRow
           icon={<BookOpen size={18} />}
           label="Lectura Fácil"
@@ -163,7 +167,7 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
             hapticService.medium();
             toggleEasyReading();
           }}
-          boxed={!isPopover}
+          boxed={!isVerticalCard}
         />
 
         <SwitchRow
@@ -175,7 +179,7 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
             hapticService.medium();
             toggleHighContrast();
           }}
-          boxed={!isPopover}
+          boxed={!isVerticalCard}
         />
 
         <SwitchRow
@@ -187,12 +191,12 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
             hapticService.medium();
             toggleReduceMotion();
           }}
-          boxed={!isPopover}
+          boxed={!isVerticalCard}
         />
       </div>
 
       {/* Vista previa en vivo cuando está integrado en AccessibilityPage */}
-      {!isPopover && (
+      {!isVerticalCard && (
         <div className="mt-5 p-5 rounded-2xl bg-black/45 border border-white/12">
           <span className="block text-[10px] font-bold uppercase tracking-widest text-mnac-accent mb-2">
             Vista previa de lectura en tiempo real
@@ -208,8 +212,8 @@ const AccessibilityQuickMenu: React.FC<AccessibilityQuickMenuProps> = ({
         </div>
       )}
 
-      {/* Enlace completo al centro de accesibilidad en modo popover */}
-      {isPopover && (
+      {/* Enlace completo al centro de accesibilidad en modo popover o drawer */}
+      {isVerticalCard && (
         <div className="pt-3 mt-1 border-t border-white/10 flex justify-between items-center">
           <Link
             to="/visit/accessibility"
