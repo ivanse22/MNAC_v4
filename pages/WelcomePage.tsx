@@ -48,8 +48,8 @@ const WelcomePage: React.FC<WelcomePageProps> = ({
       if (bgImgRef.current) {
         gsap.fromTo(
           bgImgRef.current,
-          { scale: 1.12, opacity: 0.16 },
-          { scale: 1.03, opacity: 0.28, duration: 1.4, ease: 'power3.out' }
+          { scale: 1.12, opacity: 0.14 },
+          { scale: 1.04, opacity: 0.34, duration: 1.4, ease: 'power3.out' }
         );
       }
 
@@ -110,20 +110,28 @@ const WelcomePage: React.FC<WelcomePageProps> = ({
       onPointerMove={handlePointerMove}
       className="relative min-h-[100dvh] w-full bg-[#161615] text-mnac-secondary overflow-hidden flex flex-col justify-between font-sans"
     >
-      {/* ATMÓSFERA DE SALA CON PARALLAX SUTIL Y LÍNEAS ARQUITECTÓNICAS */}
-      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+      {/* ATMÓSFERA ARQUITECTÓNICA DEL PALAU NACIONAL CON PARALLAX SUTIL */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[#161615]">
         <img
           ref={bgImgRef}
-          src="/artworks/art-0.jpg"
+          src="/edifici.webp"
           alt=""
-          style={{ objectPosition: '50% 28%' }}
-          className="w-full h-full object-cover opacity-[0.26] scale-[1.03] grayscale-[35%] contrast-110 will-change-transform"
+          style={{ objectPosition: '50% 34%' }}
+          className="w-full h-full object-cover opacity-[0.34] scale-[1.04] grayscale contrast-[1.18] brightness-[0.78] will-change-transform"
+        />
+        {/* Degradado editorial que funde el cielo superior y la base hacia negro cálido */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(180deg, #161615 0%, rgba(22,22,21,0.78) 20%, rgba(22,22,21,0.48) 46%, rgba(22,22,21,0.86) 78%, #161615 100%)'
+          }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(circle at 50% 24%, rgba(22,22,21,0.45) 0%, rgba(22,22,21,0.88) 58%, #161615 100%)'
+              'radial-gradient(circle at 50% 42%, rgba(22,22,21,0.12) 0%, rgba(22,22,21,0.72) 68%, #161615 100%)'
           }}
         />
         {/* Ejes arquitectónicos verticales muy sutiles */}
@@ -146,7 +154,8 @@ const WelcomePage: React.FC<WelcomePageProps> = ({
         {onReplayOverture && (
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.currentTarget.blur();
               hapticService.light();
               onReplayOverture();
             }}
