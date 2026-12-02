@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { UserRole } from '../types';
 import {
   ZoomIn,
@@ -16,7 +16,9 @@ import {
   Coffee,
   Compass,
   DoorOpen,
-  Info
+  Info,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 import OptimizedImage from '../components/OptimizedImage';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -61,9 +63,17 @@ const MapPage: React.FC<MapPageProps> = () => {
   const [showStructureGuide, setShowStructureGuide] = useState(false);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [cardDragY, setCardDragY] = useState(0);
-  const [isDraggingCard, setIsDraggingCard] = useState(false);
-  const cardDragRef = React.useRef<{ startY: number; startTime: number }>({ startY: 0, startTime: 0 });
+
+  // Estado de Isla Dinámica (compact = módulo de 1 línea de 52px; false = ficha expandida)
+  const [isCardCompact, setIsCardCompact] = useState(false);
+  const cardShellRef = useRef<HTMLDivElement | null>(null);
+  const lastRoomRef = useRef<(typeof MUSEUM_POINTS)[number] | null>(null);
+  const cardDragRef = useRef<{
+    active: boolean;
+    startY: number;
+    startTime: number;
+    currentDy: number;
+  }>({ active: false, startY: 0, startTime: 0, currentDy: 0 });
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -76,6 +86,7 @@ const MapPage: React.FC<MapPageProps> = () => {
       setSelectedRoomId(getMuseumPointIdForArtwork(artworkParam));
       setCategoryFilter('all');
       setShowRoute(true);
+      setIsCardCompact(false);
     }
   }, [artworkParam]);
 
@@ -100,15 +111,34 @@ const MapPage: React.FC<MapPageProps> = () => {
   );
 
   const selectedRoom = MUSEUM_POINTS.find((p) => p.id === selectedRoomId) || null;
+  if (selectedRoom) {
+    lastRoomRef.current = selectedRoom;
+  }
+  const activeRoomData = selectedRoom || lastRoomRef.current;
+
+  // Auto-colapso inmediato a Isla de 1 línea cuando el visitante interactúa con el mapa
+  const handleMapInteract = useCallback(() => {
+    setIsCardCompact((prev) => {
+      if (!prev && selectedRoomId) {
+        return true;
+      }
+      return prev;
+    });
+  }, [selectedRoomId]);
 
   const handleSelectPoint = (id: string) => {
     hapticService.light();
+    if (id === selectedRoomId && isCardCompact) {
+      setIsCardCompact(false);
+      return;
+    }
     const target = MUSEUM_POINTS.find((p) => p.id === id);
     if (target && target.level !== activeLevel) {
       setActiveLevel(target.level);
     }
     setSelectedRoomId(id);
     setShowRoute(false);
+    setIsCardCompact(false);
   };
 
   const handleResetView = () => {
@@ -149,6 +179,7 @@ const MapPage: React.FC<MapPageProps> = () => {
           pan={pan}
           onPanChange={setPan}
           showRoute={showRoute}
+          onMapInteract={handleMapInteract}
         />
       </div>
 
@@ -317,6 +348,7 @@ const MapPage: React.FC<MapPageProps> = () => {
             onClick={() => {
               hapticService.light();
               setExplodedView(!explodedView);
+              handleMapInteract();
             }}
             aria-label="Vista 3D por plantas"
             className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all ${
@@ -395,6 +427,7 @@ const MapPage: React.FC<MapPageProps> = () => {
             onClick={() => {
               hapticService.light();
               setExplodedView(!explodedView);
+              handleMapInteract();
             }}
             aria-label="Vista 3D por plantas"
             title="Separar plantas en 3D"
@@ -408,6 +441,7 @@ const MapPage: React.FC<MapPageProps> = () => {
             onClick={() => {
               hapticService.light();
               setScale((prev) => Math.max(0.75, Number((prev - 0.3).toFixed(2))));
+              handleMapInteract();
             }}
             aria-label="Alejar"
             className="w-11 h-11 rounded-full flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
@@ -418,6 +452,7 @@ const MapPage: React.FC<MapPageProps> = () => {
             onClick={() => {
               hapticService.light();
               setScale((prev) => Math.min(3, Number((prev + 0.3).toFixed(2))));
+              handleMapInteract();
             }}
             aria-label="Acercar"
             className="w-11 h-11 rounded-full flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
@@ -434,157 +469,376 @@ const MapPage: React.FC<MapPageProps> = () => {
         </div>
       </div>
 
-      {/* --- ROOM DETAIL CARD (1:1 SWIPE-TO-DISMISS + FLOATS ABOVE DOCK) --- */}
+      {/* --- TWO-DETENT DYNAMIC ISLAND ROOM MODULE (52px COMPACT PILL <-> FULL CARD) --- */}
       <div
+        ref={cardShellRef}
         onTouchStart={(e) => {
-          if ((e.target as HTMLElement).closest('button, a')) return;
-          setIsDraggingCard(true);
-          cardDragRef.current = { startY: e.touches[0].clientY, startTime: performance.now() };
+          if ((e.target as HTMLElement).closest('[data-no-drag="true"], a')) return;
+          cardDragRef.current = {
+            active: true,
+            startY: e.touches[0].clientY,
+            startTime: performance.now(),
+            currentDy: 0
+          };
+          if (cardShellRef.current) {
+            cardShellRef.current.style.transition = 'none';
+          }
         }}
         onTouchMove={(e) => {
-          if (!isDraggingCard) return;
-          const dy = e.touches[0].clientY - cardDragRef.current.startY;
-          // Elastic resistance when pulling up, 1:1 tracking when pulling down
-          setCardDragY(dy < 0 ? dy * 0.18 : dy);
+          if (!cardDragRef.current.active || !selectedRoom) return;
+          const rawDy = e.touches[0].clientY - cardDragRef.current.startY;
+          // En modo expandido resistir hacia arriba (0.16x); en modo isla permitir estirar hacia arriba suavemente (0.45x)
+          const dy = isCardCompact
+            ? rawDy < 0
+              ? rawDy * 0.45
+              : rawDy
+            : rawDy < 0
+            ? rawDy * 0.16
+            : rawDy;
+          cardDragRef.current.currentDy = rawDy;
+
+          if (cardShellRef.current) {
+            cardShellRef.current.style.transform = `translate3d(0, ${dy}px, 0)`;
+          }
         }}
         onTouchEnd={() => {
-          if (!isDraggingCard) return;
-          setIsDraggingCard(false);
-          const elapsed = Math.max(performance.now() - cardDragRef.current.startTime, 1);
-          const velocity = (cardDragY / elapsed) * 1000;
-          if (cardDragY > 75 || velocity > 450) {
-            hapticService.light();
-            setSelectedRoomId(null);
-            setShowRoute(false);
+          if (!cardDragRef.current.active) return;
+          cardDragRef.current.active = false;
+
+          const rawDy = cardDragRef.current.currentDy;
+          const elapsed = Math.max(1, performance.now() - cardDragRef.current.startTime);
+          const velocity = rawDy / elapsed; // px/ms
+
+          if (cardShellRef.current) {
+            cardShellRef.current.style.transition = '';
+            cardShellRef.current.style.transform = '';
           }
-          setCardDragY(0);
+
+          if (!isCardCompact) {
+            // Desde Expandida: tirón muy largo/rápido cierra; deslizamiento normal reduce a Isla de 1 línea
+            if (rawDy > 165 || velocity > 0.95) {
+              hapticService.light();
+              setSelectedRoomId(null);
+              setShowRoute(false);
+              setIsCardCompact(false);
+            } else if (rawDy > 38 || velocity > 0.35) {
+              hapticService.light();
+              setIsCardCompact(true);
+            }
+          } else {
+            // Desde Isla de 1 línea: deslizar arriba expande; deslizar abajo cierra
+            if (rawDy < -26 || velocity < -0.28) {
+              hapticService.light();
+              setIsCardCompact(false);
+            } else if (rawDy > 48 || velocity > 0.38) {
+              hapticService.light();
+              setSelectedRoomId(null);
+              setShowRoute(false);
+              setIsCardCompact(false);
+            }
+          }
         }}
         style={{
-          transform: selectedRoom
-            ? `translateY(${cardDragY}px)`
-            : 'translateY(calc(100% + 140px))',
-          transition: isDraggingCard
-            ? 'none'
-            : 'transform 380ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms cubic-bezier(0.23, 1, 0.32, 1)'
+          touchAction: 'none',
+          borderRadius: isCardCompact ? '28px' : '20px'
         }}
-        className={`fixed z-30 bg-mnac-surface/95 backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] bottom-36 left-3 right-3 rounded-2xl border border-white/12 md:left-8 md:right-auto md:bottom-8 md:w-[410px] ${
-          selectedRoom ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        className={`mnac-island-shell fixed z-30 bg-mnac-surface/95 backdrop-blur-2xl border border-white/14 overflow-hidden will-change-transform origin-bottom left-3 right-3 mx-auto bottom-36 md:left-8 md:right-auto md:mx-0 md:bottom-8 ${
+          isCardCompact
+            ? 'max-w-[380px] md:w-[380px] min-h-[52px] shadow-[0_14px_34px_rgba(0,0,0,0.65)]'
+            : 'max-w-[440px] md:w-[415px] shadow-[0_22px_55px_rgba(0,0,0,0.6)]'
+        } ${
+          selectedRoom
+            ? 'translate-y-0 scale-100 opacity-100 pointer-events-auto'
+            : 'translate-y-[calc(100%+140px)] scale-95 opacity-0 pointer-events-none'
         }`}
       >
-        {/* Subtle Drag Handle on Mobile */}
-        <div className="md:hidden w-9 h-1 rounded-full bg-white/20 mx-auto mt-2.5" />
-        {selectedRoom && (
-          <div className="relative p-4 sm:p-5 space-y-4">
-            <button
-              onClick={() => {
-                hapticService.light();
-                setSelectedRoomId(null);
-                setShowRoute(false);
-              }}
-              aria-label="Cerrar detalle"
-              className="absolute top-3.5 right-3.5 w-9 h-9 bg-white/10 rounded-full flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-95 transition-all"
+        {activeRoomData && (
+          <>
+            {/* CAPA 1: ISLA DINÁMICA DE 1 SOLA LÍNEA (52px de alto) */}
+            <div
+              aria-hidden={!isCardCompact}
+              data-hidden={!isCardCompact ? 'true' : 'false'}
+              className={`mnac-island-compact h-[52px] px-2.5 flex items-center justify-between gap-2.5 whitespace-nowrap select-none ${
+                isCardCompact
+                  ? 'relative opacity-100 scale-100 blur-0 pointer-events-auto'
+                  : 'absolute inset-x-0 top-0 opacity-0 scale-[0.96] blur-[3px] pointer-events-none'
+              }`}
             >
-              <X size={17} />
-            </button>
-
-            <div className="flex gap-3.5 pr-9">
-              {selectedRoom.image ? (
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-mnac-bg border border-white/10 shrink-0">
-                  <OptimizedImage
-                    src={selectedRoom.image}
-                    alt={selectedRoom.title}
-                    aspectRatio="aspect-square"
-                  />
-                </div>
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-mnac-bg border border-white/10 flex items-center justify-center text-mnac-accent shrink-0">
-                  <MapPin size={22} />
-                </div>
-              )}
-
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                  <span className="text-mnac-accent text-[10px] font-bold uppercase tracking-widest">
-                    {selectedRoom.roomCode}
-                  </span>
-                  <span className="text-white/25">·</span>
-                  <span className="text-[10px] text-mnac-secondary font-medium">
-                    {selectedRoom.wing}
-                  </span>
-                  <span className="text-white/25">·</span>
-                  <span className="text-[10px] text-mnac-textSecondary flex items-center gap-1">
-                    <Clock size={10} /> {selectedRoom.walkTime}
-                  </span>
-                </div>
-                <h2 className="font-serif italic text-xl sm:text-2xl text-white leading-tight truncate">
-                  {selectedRoom.title}
-                </h2>
-                <p className="text-mnac-textSecondary text-xs font-light line-clamp-2 mt-1">
-                  {selectedRoom.desc}
-                </p>
-              </div>
-            </div>
-
-            {/* Step-by-step Wayfinding Directions */}
-            {showRoute && (
-              <div className="p-3.5 rounded-2xl bg-mnac-bg/90 border border-mnac-accent/40 space-y-1.5 animate-crossfade">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-mnac-accent block">
-                  Cómo llegar · {selectedRoom.walkTime}
-                </span>
-                {selectedRoom.directions.map((step, i) => (
-                  <p key={i} className="text-xs text-mnac-textPrimary flex items-start gap-2">
-                    <span className="font-mono text-[10px] text-mnac-accent font-bold mt-0.5">
-                      0{i + 1}
-                    </span>
-                    <span>{step}</span>
-                  </p>
-                ))}
-              </div>
-            )}
-
-            {/* Action Buttons (44px+ comfortable tap height) */}
-            <div className="flex gap-2.5">
+              {/* Cuerpo clicable de la Isla (tocar expande la ficha completa) */}
               <button
+                type="button"
+                data-no-drag="true"
                 onClick={() => {
-                  hapticService.medium();
-                  setShowRoute(!showRoute);
+                  hapticService.light();
+                  setIsCardCompact(false);
                 }}
-                className={`flex-1 min-h-[44px] py-3 px-4 rounded-full text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all border ${
-                  showRoute
-                    ? 'bg-white text-black border-white'
-                    : 'bg-mnac-accent text-white border-mnac-accent shadow-lg'
-                }`}
+                className="flex-1 min-w-0 flex items-center gap-2.5 text-left active:scale-[0.99] transition-transform"
               >
-                <Navigation size={15} /> {showRoute ? 'Ocultar Ruta' : 'Cómo Llegar'}
+                {/* Ancla visual izquierda: Miniatura circular 32x32 + indicador de ruta activa */}
+                <div className="relative w-8 h-8 rounded-full overflow-hidden bg-mnac-bg border border-white/15 shrink-0 flex items-center justify-center">
+                  {activeRoomData.image ? (
+                    <img
+                      src={activeRoomData.image}
+                      alt={activeRoomData.title}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <MapPin size={14} className="text-mnac-accent" />
+                  )}
+                  {showRoute && (
+                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-mnac-accent ring-2 ring-mnac-surface" />
+                  )}
+                </div>
+
+                {/* Texto dinámico de 1 sola línea */}
+                <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
+                  {showRoute ? (
+                    <>
+                      <Navigation size={12} className="text-mnac-accent shrink-0" />
+                      <span className="text-xs font-semibold text-white truncate">
+                        {activeRoomData.directions[0]}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-mnac-accent shrink-0 tabular-nums">
+                        · {activeRoomData.walkTime}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-serif italic text-sm text-white truncate">
+                        {activeRoomData.title}
+                      </span>
+                      <span className="text-white/25 shrink-0">·</span>
+                      <span className="text-[10px] font-mono font-bold uppercase text-mnac-accent shrink-0 tabular-nums">
+                        {activeRoomData.roomCode}
+                      </span>
+                      <span className="hidden sm:inline text-[10px] font-mono text-mnac-textSecondary shrink-0 tabular-nums">
+                        · {activeRoomData.walkTime}
+                      </span>
+                    </>
+                  )}
+                </div>
               </button>
 
-              {selectedRoom.artworkId ? (
-                <Link
-                  to={`/artwork/${selectedRoom.artworkId}`}
-                  onClick={() => hapticService.light()}
-                  className="flex-1 min-h-[44px] py-3 px-4 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:border-white/30 active:scale-95 transition-all"
+              {/* Acciones derechas en 1 línea: Toggle Ruta + Expandir + Cerrar */}
+              <div className="flex items-center gap-1 shrink-0" data-no-drag="true">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticService.medium();
+                    setShowRoute(!showRoute);
+                  }}
+                  title={showRoute ? 'Ocultar ruta' : 'Mostrar ruta en el mapa'}
+                  className={`h-7 px-2.5 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 border active:scale-95 transition-all ${
+                    showRoute
+                      ? 'bg-mnac-accent text-white border-mnac-accent'
+                      : 'bg-white/[0.06] text-mnac-secondary border-white/10 hover:text-white'
+                  }`}
                 >
-                  Ver Obra <ArrowRight size={15} />
-                </Link>
-              ) : selectedRoom.tourFilter ? (
-                <Link
-                  to={`/tours?filter=${selectedRoom.tourFilter}`}
-                  onClick={() => hapticService.light()}
-                  className="flex-1 min-h-[44px] py-3 px-4 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:border-white/30 active:scale-95 transition-all"
+                  <Navigation size={11} />
+                  <span>Ruta</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticService.light();
+                    setIsCardCompact(false);
+                  }}
+                  aria-label="Expandir información de sala"
+                  title="Expandir"
+                  className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/12 flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
                 >
-                  Itinerarios <ArrowRight size={15} />
-                </Link>
-              ) : (
-                <Link
-                  to="/visit"
-                  onClick={() => hapticService.light()}
-                  className="flex-1 min-h-[44px] py-3 px-4 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:border-white/30 active:scale-95 transition-all"
+                  <ChevronUp size={15} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticService.light();
+                    setSelectedRoomId(null);
+                    setShowRoute(false);
+                    setIsCardCompact(false);
+                  }}
+                  aria-label="Cerrar sala"
+                  title="Cerrar"
+                  className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
                 >
-                  Info Visita <ArrowRight size={15} />
-                </Link>
-              )}
+                  <X size={14} />
+                </button>
+              </div>
             </div>
-          </div>
+
+            {/* CAPA 2: FICHA EXPANDIDA CON INTERPOLACIÓN DE ALTURA Y CROSSFADE ÓPTICO */}
+            <div
+              aria-hidden={isCardCompact}
+              style={{
+                gridTemplateRows: isCardCompact ? '0fr' : '1fr'
+              }}
+              className="mnac-island-grid grid"
+            >
+              <div className="overflow-hidden">
+                <div
+                  data-hidden={isCardCompact ? 'true' : 'false'}
+                  className={`mnac-island-expanded relative p-4 sm:p-5 pt-2.5 space-y-4 ${
+                    isCardCompact
+                      ? 'opacity-0 scale-[0.97] blur-[3px] pointer-events-none'
+                      : 'opacity-100 scale-100 blur-0 pointer-events-auto'
+                  }`}
+                >
+                  {/* Asa táctil superior (tocar reduce a Isla de 1 línea) */}
+                  <button
+                    type="button"
+                    data-no-drag="true"
+                    onClick={() => {
+                      hapticService.light();
+                      setIsCardCompact(true);
+                    }}
+                    aria-label="Reducir a barra compacta"
+                    title="Reducir a 1 línea"
+                    className="w-full py-1 flex justify-center group"
+                  >
+                    <span className="w-9 h-1 rounded-full bg-white/25 group-hover:bg-white/45 transition-colors" />
+                  </button>
+
+                  {/* Controles superiores derechos: Minimizar a Isla + Cerrar */}
+                  <div
+                    data-no-drag="true"
+                    className="absolute top-3.5 right-3.5 flex items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticService.light();
+                        setIsCardCompact(true);
+                      }}
+                      aria-label="Reducir ventana a una línea"
+                      title="Reducir a 1 línea"
+                      className="w-8 h-8 bg-white/10 hover:bg-white/15 rounded-full flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
+                    >
+                      <ChevronDown size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticService.light();
+                        setSelectedRoomId(null);
+                        setShowRoute(false);
+                        setIsCardCompact(false);
+                      }}
+                      aria-label="Cerrar detalle"
+                      className="w-8 h-8 bg-white/10 hover:bg-white/15 rounded-full flex items-center justify-center text-mnac-textSecondary hover:text-white active:scale-90 transition-all"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <div className="flex gap-3.5 pr-16">
+                    {activeRoomData.image ? (
+                      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-mnac-bg border border-white/10 shrink-0">
+                        <OptimizedImage
+                          src={activeRoomData.image}
+                          alt={activeRoomData.title}
+                          aspectRatio="aspect-square"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-mnac-bg border border-white/10 flex items-center justify-center text-mnac-accent shrink-0">
+                        <MapPin size={22} />
+                      </div>
+                    )}
+
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span className="text-mnac-accent text-[10px] font-bold uppercase tracking-widest tabular-nums">
+                          {activeRoomData.roomCode}
+                        </span>
+                        <span className="text-white/25">·</span>
+                        <span className="text-[10px] text-mnac-secondary font-medium">
+                          {activeRoomData.wing}
+                        </span>
+                        <span className="text-white/25">·</span>
+                        <span className="text-[10px] text-mnac-textSecondary flex items-center gap-1 tabular-nums">
+                          <Clock size={10} /> {activeRoomData.walkTime}
+                        </span>
+                      </div>
+                      <h2 className="font-serif italic text-xl sm:text-2xl text-white leading-tight truncate">
+                        {activeRoomData.title}
+                      </h2>
+                      <p className="text-mnac-textSecondary text-xs font-light line-clamp-2 mt-1">
+                        {activeRoomData.desc}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Step-by-step Wayfinding Directions */}
+                  {showRoute && (
+                    <div className="p-3.5 rounded-2xl bg-mnac-bg/90 border border-mnac-accent/40 space-y-1.5 animate-crossfade">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-mnac-accent block tabular-nums">
+                        Cómo llegar · {activeRoomData.walkTime}
+                      </span>
+                      {activeRoomData.directions.map((step, i) => (
+                        <p key={i} className="text-xs text-mnac-textPrimary flex items-start gap-2">
+                          <span className="font-mono text-[10px] text-mnac-accent font-bold mt-0.5 tabular-nums">
+                            0{i + 1}
+                          </span>
+                          <span>{step}</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Action Buttons (44px+ comfortable tap height) */}
+                  <div className="flex gap-2.5" data-no-drag="true">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticService.medium();
+                        const enabling = !showRoute;
+                        setShowRoute(enabling);
+                        if (enabling) {
+                          // Al activar Cómo Llegar, se pliega suavemente a Isla tras un instante breve o deja ver el camino limpio
+                          setIsCardCompact(true);
+                        }
+                      }}
+                      className={`flex-1 min-h-[44px] py-3 px-4 rounded-full text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all border ${
+                        showRoute
+                          ? 'bg-white text-black border-white'
+                          : 'bg-mnac-accent text-white border-mnac-accent shadow-lg'
+                      }`}
+                    >
+                      <Navigation size={15} /> {showRoute ? 'Ocultar Ruta' : 'Cómo Llegar'}
+                    </button>
+
+                    {activeRoomData.artworkId ? (
+                      <Link
+                        to={`/artwork/${activeRoomData.artworkId}`}
+                        onClick={() => hapticService.light()}
+                        className="flex-1 min-h-[44px] py-3 px-4 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:border-white/30 active:scale-95 transition-all"
+                      >
+                        Ver Obra <ArrowRight size={15} />
+                      </Link>
+                    ) : activeRoomData.tourFilter ? (
+                      <Link
+                        to={`/tours?filter=${activeRoomData.tourFilter}`}
+                        onClick={() => hapticService.light()}
+                        className="flex-1 min-h-[44px] py-3 px-4 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:border-white/30 active:scale-95 transition-all"
+                      >
+                        Itinerarios <ArrowRight size={15} />
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/visit"
+                        onClick={() => hapticService.light()}
+                        className="flex-1 min-h-[44px] py-3 px-4 rounded-full bg-mnac-bg border border-white/15 text-white text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-1.5 hover:border-white/30 active:scale-95 transition-all"
+                      >
+                        Info Visita <ArrowRight size={15} />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>

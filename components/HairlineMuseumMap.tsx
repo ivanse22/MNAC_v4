@@ -32,6 +32,7 @@ interface HairlineMuseumMapProps {
   onPanChange: (next: { x: number; y: number }) => void;
   showRoute: boolean;
   tourRoutePoints?: { id: string; level: 0 | 1; x: number; y: number }[];
+  onMapInteract?: () => void;
 }
 
 type Vec2 = [number, number];
@@ -159,7 +160,8 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
   pan,
   onPanChange,
   showRoute,
-  tourRoutePoints
+  tourRoutePoints,
+  onMapInteract
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [isInteracting, setIsInteracting] = useState(false);
@@ -190,13 +192,14 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (Math.abs(e.deltaY) > 1) onMapInteract?.();
       const delta = -e.deltaY * 0.002;
       const next = Math.max(0.75, Math.min(3, Number((scale + delta).toFixed(2))));
       onScaleChange(next);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [scale, onScaleChange]);
+  }, [scale, onScaleChange, onMapInteract]);
 
   const { P, front } = useMemo(() => createIsoProj(200, 168, 1.44), []);
 
@@ -229,6 +232,7 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-map-pin="true"]')) return;
+    onMapInteract?.();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     } catch {
@@ -318,6 +322,7 @@ const HairlineMuseumMap: React.FC<HairlineMuseumMapProps> = ({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
+      onMapInteract?.();
       setIsInteracting(true);
       const t0 = e.touches[0];
       const t1 = e.touches[1];
