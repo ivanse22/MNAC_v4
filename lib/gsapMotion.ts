@@ -2,18 +2,138 @@ import React, { useEffect } from 'react';
 import gsap from 'gsap';
 import { Flip } from 'gsap/Flip';
 import { CustomEase } from 'gsap/CustomEase';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
-gsap.registerPlugin(Flip, CustomEase);
+gsap.registerPlugin(Flip, CustomEase, ScrollTrigger);
 
-// Curvas personalizadas inspiradas en iOS / Dynamic Island
+// Curvas personalizadas inspiradas en iOS / Dynamic Island y editorial de museo
 CustomEase.create('mnacIslandOut', 'M0,0 C0.22,1 0.36,1 1,1');
 CustomEase.create('mnacFluidSpring', 'M0,0 C0.18,0.89 0.32,1.12 1,1');
+CustomEase.create('mnacSharedFlight', 'M0,0 C0.19,1 0.22,1 1,1');
 
-export { gsap, Flip };
+export { gsap, Flip, ScrollTrigger };
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// --- SHARED-ELEMENT ARTWORK TRANSITION STORE (#2) ---
+interface SharedArtworkOrigin {
+  artworkId: string;
+  imageUrl: string;
+  rect: { left: number; top: number; width: number; height: number };
+  borderRadius: string;
+  timestamp: number;
+}
+
+let pendingArtworkOrigin: SharedArtworkOrigin | null = null;
+
+/**
+ * Captura las coordenadas exactas en viewport de la tarjeta de obra clicada
+ * antes de que el router desmonte la vista origen.
+ */
+export function captureSharedArtworkOrigin(
+  artworkId: string,
+  sourceEl: HTMLElement | null,
+  imageUrl: string
+) {
+  if (!sourceEl || prefersReducedMotion()) {
+    pendingArtworkOrigin = null;
+    return;
+  }
+  const r = sourceEl.getBoundingClientRect();
+  if (r.width < 20 || r.height < 20) return;
+  const computedRadius = window.getComputedStyle(sourceEl).borderRadius || '16px';
+  pendingArtworkOrigin = {
+    artworkId,
+    imageUrl,
+    rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+    borderRadius: computedRadius,
+    timestamp: performance.now()
+  };
+}
+
+/**
+ * Ejecuta el vuelo continuo desde la miniatura capturada hasta el lienzo principal
+ * en ArtworkDetail sin deformación de aspect-ratio ni recortes por overflow.
+ */
+export function runSharedArtworkFlight(
+  artworkId: string,
+  targetEl: HTMLElement | null
+): (() => void) | undefined {
+  if (!targetEl || !pendingArtworkOrigin || prefersReducedMotion()) {
+    pendingArtworkOrigin = null;
+    return undefined;
+  }
+
+  const origin = pendingArtworkOrigin;
+  pendingArtworkOrigin = null;
+
+  if (origin.artworkId !== artworkId || performance.now() - origin.timestamp > 900) {
+    return undefined;
+  }
+
+  const dest = targetEl.getBoundingClientRect();
+  if (dest.width < 20 || dest.height < 20) return undefined;
+
+  // Ocultar destino mientras la capa compartida aterriza en su coordenada exacta
+  gsap.set(targetEl, { opacity: 0 });
+
+  const ghost = document.createElement('div');
+  ghost.style.position = 'fixed';
+  ghost.style.left = `${origin.rect.left}px`;
+  ghost.style.top = `${origin.rect.top}px`;
+  ghost.style.width = `${origin.rect.width}px`;
+  ghost.style.height = `${origin.rect.height}px`;
+  ghost.style.borderRadius = origin.borderRadius;
+  ghost.style.overflow = 'hidden';
+  ghost.style.zIndex = '95';
+  ghost.style.pointerEvents = 'none';
+  ghost.style.backgroundColor = '#262626';
+  ghost.style.border = '1px solid rgba(255,255,255,0.14)';
+  ghost.style.boxShadow = '0 28px 70px rgba(0,0,0,0.65)';
+  ghost.style.willChange = 'left, top, width, height, border-radius, opacity';
+
+  const img = document.createElement('img');
+  img.src = origin.imageUrl;
+  img.alt = '';
+  img.style.width = '100%';
+  img.style.height = '100%';
+  img.style.objectFit = 'cover';
+  img.style.display = 'block';
+  ghost.appendChild(img);
+  document.body.appendChild(ghost);
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    gsap.killTweensOf(ghost);
+    ghost.remove();
+    gsap.set(targetEl, { clearProps: 'opacity' });
+  };
+
+  gsap.to(ghost, {
+    left: dest.left,
+    top: dest.top,
+    width: dest.width,
+    height: dest.height,
+    borderRadius: '16px',
+    duration: 0.56,
+    ease: 'mnacSharedFlight',
+    onComplete: () => {
+      gsap.set(targetEl, { clearProps: 'opacity' });
+      gsap.to(ghost, {
+        opacity: 0,
+        duration: 0.14,
+        ease: 'power1.out',
+        onComplete: cleanup
+      });
+    }
+  });
+
+  return cleanup;
 }
 
 /**

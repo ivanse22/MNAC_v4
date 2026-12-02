@@ -9,7 +9,8 @@ import {
   prefersReducedMotion,
   pressSquash,
   releaseRebound,
-  triggerBookmarkBurst
+  triggerBookmarkBurst,
+  captureSharedArtworkOrigin
 } from '../lib/gsapMotion';
 
 interface ArtCardProps {
@@ -86,6 +87,9 @@ const ArtCard: React.FC<ArtCardProps> = ({ artwork, isSaved, onToggleSave }) => 
       <Link
         ref={cardFrameRef}
         to={`/artwork/${artwork.id}`}
+        onClick={() => {
+          captureSharedArtworkOrigin(artwork.id, cardFrameRef.current, artwork.imageUrl);
+        }}
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
           pressSquash(e.currentTarget);
@@ -143,7 +147,13 @@ const ArtCard: React.FC<ArtCardProps> = ({ artwork, isSaved, onToggleSave }) => 
           </span>
         </div>
 
-        <Link to={`/artwork/${artwork.id}`} className="group/title block">
+        <Link
+          to={`/artwork/${artwork.id}`}
+          onClick={() => {
+            captureSharedArtworkOrigin(artwork.id, cardFrameRef.current, artwork.imageUrl);
+          }}
+          className="group/title block"
+        >
           <h3 className="font-serif italic text-2xl leading-none text-white group-hover/title:text-mnac-textSecondary transition-colors duration-200 mb-1 tracking-tight">
             {artwork.title}
           </h3>

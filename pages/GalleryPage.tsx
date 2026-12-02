@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import ArtCard from '../components/ArtCard';
 import { UserRole } from '../types';
 import { ARTWORKS_DATA } from '../data/artworks';
@@ -23,6 +23,7 @@ import PageTransition from '../components/PageTransition';
 import OptimizedImage from '../components/OptimizedImage';
 import SlidingPillGroup from '../components/SlidingPillGroup';
 import { hapticService } from '../services/hapticService';
+import { gsap, Flip, prefersReducedMotion } from '../lib/gsapMotion';
 
 interface GalleryPageProps {
   userRole: UserRole;
@@ -99,6 +100,16 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
   const artistSelectRef = useRef<HTMLSelectElement>(null);
   const periodContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gridFlipStateRef = useRef<Flip.FlipState | null>(null);
+
+  const captureGridFlip = useCallback(() => {
+    if (!gridRef.current || prefersReducedMotion()) return;
+    const cards = gridRef.current.querySelectorAll('[data-flip-art]');
+    if (cards.length === 0) return;
+    gsap.killTweensOf(cards);
+    gridFlipStateRef.current = Flip.getState(cards);
+  }, []);
 
   const [highlightPeriod, setHighlightPeriod] = useState(false);
   const [highlightArtist, setHighlightArtist] = useState(false);
@@ -154,11 +165,43 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
     });
   }, [periodFilter, artistFilter, tagFilter, searchTerm]);
 
+  const filteredIds = useMemo(() => new Set(filteredArtworks.map((a) => a.id)), [filteredArtworks]);
+
+  // Coreografía GSAP Flip al reordenar/filtrar obras en la cuadrícula (#3)
+  useLayoutEffect(() => {
+    const state = gridFlipStateRef.current;
+    gridFlipStateRef.current = null;
+    if (!state || !gridRef.current || prefersReducedMotion()) return;
+
+    Flip.from(state, {
+      duration: 0.5,
+      ease: 'power3.out',
+      scale: true,
+      absolute: false,
+      absoluteOnLeave: true,
+      stagger: 0.02,
+      onEnter: (elements) =>
+        gsap.fromTo(
+          elements,
+          { opacity: 0, scale: 0.86 },
+          { opacity: 1, scale: 1, duration: 0.42, stagger: 0.025, ease: 'back.out(1.25)' }
+        ),
+      onLeave: (elements) =>
+        gsap.to(elements, {
+          opacity: 0,
+          scale: 0.85,
+          duration: 0.25,
+          ease: 'power2.in'
+        })
+    });
+  }, [periodFilter, artistFilter, tagFilter]);
+
   const activePeriodInfo = PERIOD_CONTEXT[periodFilter] || PERIOD_CONTEXT.All;
   const hasActiveFilters = periodFilter !== 'All' || artistFilter !== 'All' || tagFilter !== 'All' || searchTerm.trim() !== '';
 
   const clearFilters = () => {
     hapticService.light();
+    captureGridFlip();
     setPeriodFilter('All');
     setArtistFilter('All');
     setTagFilter('All');
@@ -279,7 +322,10 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
             >
               <SlidingPillGroup<string>
                 value={periodFilter}
-                onChange={setPeriodFilter}
+                onChange={(next) => {
+                  captureGridFlip();
+                  setPeriodFilter(next);
+                }}
                 options={periods.map((p) => ({
                   id: p,
                   label: p === 'All' ? 'Todos' : p
@@ -305,7 +351,10 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
                     <select
                       ref={artistSelectRef}
                       value={artistFilter}
-                      onChange={(e) => setArtistFilter(e.target.value)}
+                      onChange={(e) => {
+                        captureGridFlip();
+                        setArtistFilter(e.target.value);
+                      }}
                       tabIndex={showExtraFilters ? 0 : -1}
                       className="w-full appearance-none bg-mnac-surface border border-white/10 rounded-2xl py-3 pl-10 pr-9 text-xs font-bold uppercase tracking-wider text-white focus:outline-none focus:border-mnac-accent"
                     >
@@ -321,7 +370,10 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
                     <Tag size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-mnac-textSecondary pointer-events-none" />
                     <select
                       value={tagFilter}
-                      onChange={(e) => setTagFilter(e.target.value)}
+                      onChange={(e) => {
+                        captureGridFlip();
+                        setTagFilter(e.target.value);
+                      }}
                       tabIndex={showExtraFilters ? 0 : -1}
                       className="w-full appearance-none bg-mnac-surface border border-white/10 rounded-2xl py-3 pl-10 pr-9 text-xs font-bold uppercase tracking-wider text-white focus:outline-none focus:border-mnac-accent"
                     >
@@ -418,24 +470,35 @@ const GalleryPage: React.FC<GalleryPageProps> = ({
             </div>
           )}
 
-        {/* CURATORIAL ARTWORKS GRID (2 COLS ON MOBILE, 4 ON DESKTOP) */}
-        {filteredArtworks.length > 0 ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-6 pb-12">
-            {filteredArtworks.map((artwork, idx) => {
-              const staggerDelays = [0, 35, 65, 90, 110, 125];
-              const delay = idx < staggerDelays.length ? staggerDelays[idx] : 140;
-              return (
-                <div key={artwork.id} className="animate-stagger" style={{ animationDelay: `${delay}ms` }}>
-                  <ArtCard
-                    artwork={artwork}
-                    isSaved={savedArtIds.includes(artwork.id)}
-                    onToggleSave={() => onToggleSave(artwork.id)}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        ) : (
+        {/* CURATORIAL ARTWORKS GRID WITH GSAP FLIP REFLOW (2 COLS ON MOBILE, 4 ON DESKTOP) */}
+        <div
+          ref={gridRef}
+          className={
+            filteredArtworks.length > 0
+              ? 'grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-6 pb-12 relative'
+              : 'hidden'
+          }
+        >
+          {ARTWORKS_DATA.map((artwork) => {
+            const isVisible = filteredIds.has(artwork.id);
+            return (
+              <div
+                key={artwork.id}
+                data-flip-art
+                data-flip-id={artwork.id}
+                className={isVisible ? 'block will-change-transform' : 'hidden'}
+              >
+                <ArtCard
+                  artwork={artwork}
+                  isSaved={savedArtIds.includes(artwork.id)}
+                  onToggleSave={() => onToggleSave(artwork.id)}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        {filteredArtworks.length === 0 && (
           <div className="py-16 px-6 rounded-2xl bg-mnac-surface border border-white/10 text-center flex flex-col items-center animate-fade-in">
             <span className="font-serif italic text-2xl sm:text-3xl text-white mb-2">
               No se encontraron obras

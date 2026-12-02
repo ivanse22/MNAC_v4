@@ -20,6 +20,7 @@ import { CuratorialAiResponse, buildCustomItinerary } from '../services/curatori
 import { ARTWORKS_DATA } from '../data/artworks';
 import { ARTWORK_LOCATIONS } from '../data/museumMap';
 import { hapticService } from '../services/hapticService';
+import { captureSharedArtworkOrigin } from '../lib/gsapMotion';
 
 interface CuratorialResponseBlockProps {
   data: CuratorialAiResponse | string;
@@ -129,8 +130,9 @@ const CuratorialResponseBlock: React.FC<CuratorialResponseBlockProps> = ({
                   <div>
                     <Link
                       to={`/artwork/${art.id}`}
-                      onClick={() => {
+                      onClick={(e) => {
                         hapticService.light();
+                        captureSharedArtworkOrigin(art.id, e.currentTarget, art.imageUrl);
                         onNavigateAway?.();
                       }}
                       className="block relative aspect-[16/10] overflow-hidden bg-black group"

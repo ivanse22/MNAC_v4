@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -22,6 +22,14 @@ import { generateTourScript, textToSpeech, getPreloadedAudioPath } from '../serv
 import OptimizedImage from '../components/OptimizedImage';
 import ArtworkDeepZoom from '../components/ArtworkDeepZoom';
 import { hapticService } from '../services/hapticService';
+import {
+  gsap,
+  prefersReducedMotion,
+  captureSharedArtworkOrigin,
+  runSharedArtworkFlight,
+  pressSquash,
+  releaseRebound
+} from '../lib/gsapMotion';
 
 interface ArtworkDetailProps {
   userRole: UserRole;
@@ -47,6 +55,8 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
   const [useSimpleText, setUseSimpleText] = useState(easyReading);
   const [copiedShare, setCopiedShare] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const heroFrameRef = useRef<HTMLDivElement | null>(null);
+  const detailColumnRef = useRef<HTMLDivElement | null>(null);
 
   const artwork = ARTWORKS_DATA.find((a) => a.id === id);
   const isSaved = artwork ? savedArtIds.includes(artwork.id) : false;
@@ -55,8 +65,45 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
     setUseSimpleText(easyReading);
   }, [easyReading]);
 
+  // Vuelo continuo de elemento compartido (#2) + cascada tipográfica GSAP
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+
+    let cleanupFlight: (() => void) | undefined;
+    if (artwork && heroFrameRef.current) {
+      cleanupFlight = runSharedArtworkFlight(artwork.id, heroFrameRef.current);
+      if (!cleanupFlight && !prefersReducedMotion()) {
+        gsap.fromTo(
+          heroFrameRef.current,
+          { scale: 0.96, opacity: 0 },
+          { scale: 1, opacity: 1, duration: 0.48, ease: 'power3.out' }
+        );
+      }
+    }
+
+    if (detailColumnRef.current && !prefersReducedMotion()) {
+      const items = detailColumnRef.current.children;
+      gsap.fromTo(
+        items,
+        { y: 18, opacity: 0, filter: 'blur(4px)' },
+        {
+          y: 0,
+          opacity: 1,
+          filter: 'blur(0px)',
+          duration: 0.46,
+          stagger: 0.045,
+          delay: 0.08,
+          ease: 'power3.out'
+        }
+      );
+    }
+
+    return () => {
+      cleanupFlight?.();
+    };
+  }, [id]);
+
   useEffect(() => {
-    window.scrollTo(0, 0);
     setIsAudioPlaying(false);
     setAudioUrl(null);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -255,8 +302,8 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
       <div className="pt-28 md:pt-32 pb-10 px-5 sm:px-6 md:px-12 max-w-[1920px] mx-auto">
         <div className="flex flex-col lg:flex-row gap-8 lg:gap-16 items-start">
           
-          {/* IMAGE COLUMN WITH DEEP-ZOOM LOUPE */}
-          <div className="w-full lg:w-1/2">
+          {/* IMAGE COLUMN WITH SHARED-ELEMENT DESTINATION & DEEP-ZOOM LOUPE */}
+          <div ref={heroFrameRef} className="w-full lg:w-1/2 will-change-transform">
             <ArtworkDeepZoom
               src={artwork.imageUrl}
               alt={artwork.title}
@@ -264,8 +311,8 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
             />
           </div>
 
-          {/* TEXT & CONTROLS COLUMN */}
-          <div className="w-full lg:w-1/2 flex flex-col animate-slide-up">
+          {/* TEXT & CONTROLS COLUMN WITH GSAP STAGGER */}
+          <div ref={detailColumnRef} className="w-full lg:w-1/2 flex flex-col">
             <div className="flex items-center gap-3 mb-4">
               <span className="text-mnac-accent text-[10px] font-bold uppercase tracking-[0.25em] flex items-center gap-1.5">
                 <Palette size={12} /> {artwork.period}
@@ -458,10 +505,17 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
               <Link
                 key={rel.id}
                 to={`/artwork/${rel.id}`}
-                onClick={() => hapticService.light()}
-                className="shrink-0 w-[62vw] sm:w-[40vw] md:w-[250px] snap-start rounded-2xl overflow-hidden bg-mnac-surface border border-white/10 active:scale-95 transition-transform"
+                onPointerDown={(e) => pressSquash(e.currentTarget)}
+                onPointerUp={(e) => releaseRebound(e.currentTarget)}
+                onPointerLeave={(e) => releaseRebound(e.currentTarget)}
+                onClick={(e) => {
+                  hapticService.light();
+                  const imgBox = e.currentTarget.querySelector('[data-rel-img]') as HTMLElement | null;
+                  captureSharedArtworkOrigin(rel.id, imgBox || e.currentTarget, rel.imageUrl);
+                }}
+                className="shrink-0 w-[62vw] sm:w-[40vw] md:w-[250px] snap-start rounded-2xl overflow-hidden bg-mnac-surface border border-white/10 will-change-transform"
               >
-                <div className="aspect-[3/4] overflow-hidden relative">
+                <div data-rel-img className="aspect-[3/4] overflow-hidden relative">
                   <OptimizedImage
                     src={rel.imageUrl}
                     alt={rel.title}
