@@ -1,22 +1,12 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Header from './components/Header';
 import BottomNavigation from './components/BottomNavigation';
 import HomePage from './pages/HomePage';
-import GalleryPage from './pages/GalleryPage';
-import ArtworkDetail from './pages/ArtworkDetail';
-import VisitPage from './pages/VisitPage';
 import WelcomePage from './pages/WelcomePage';
 import ChatGuide from './components/ChatGuide';
 import NavigationOverlays from './components/NavigationOverlays';
-import TeacherCollectionsPage from './pages/TeacherCollectionsPage';
-import TeacherNetworkPage from './pages/TeacherNetworkPage';
-import ToursPage from './pages/ToursPage';
-import TourPlayer from './pages/TourPlayer'; 
-import SavedPage from './pages/SavedPage'; 
-import BadgesPage from './pages/BadgesPage'; 
-import QuizPage from './pages/QuizPage'; 
 import { UserRole } from './types';
 import { Loader2 } from 'lucide-react';
 import { useGamification } from './hooks/useGamification';
@@ -26,20 +16,31 @@ import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { hapticService } from './services/hapticService';
-import QRScannerModal from './components/QRScannerModal';
 import { AmbientAudioProvider } from './contexts/AmbientAudioContext';
 import { AccessibilityProvider, useAccessibility } from './contexts/AccessibilityContext';
 import AmbientAudioIsland from './components/AmbientAudioIsland';
 import SavedRouteTray from './components/SavedRouteTray';
+import RouteSkeleton from './components/RouteSkeleton';
 
-// Nuevas Páginas Profesionales
-import AiSearchPage from './pages/AiSearchPage';
-import ExplorePage from './pages/ExplorePage';
-import TimelinePage from './pages/TimelinePage';
-import AuthorsPage from './pages/AuthorsPage';
-import MapPage from './pages/MapPage';
-import AccessibilityPage from './pages/AccessibilityPage';
-import TicketsPage from './pages/TicketsPage';
+// Rutas secundarias cargadas bajo demanda (code-splitting)
+const GalleryPage = lazy(() => import('./pages/GalleryPage'));
+const ArtworkDetail = lazy(() => import('./pages/ArtworkDetail'));
+const VisitPage = lazy(() => import('./pages/VisitPage'));
+const TeacherCollectionsPage = lazy(() => import('./pages/TeacherCollectionsPage'));
+const TeacherNetworkPage = lazy(() => import('./pages/TeacherNetworkPage'));
+const ToursPage = lazy(() => import('./pages/ToursPage'));
+const TourPlayer = lazy(() => import('./pages/TourPlayer'));
+const SavedPage = lazy(() => import('./pages/SavedPage'));
+const BadgesPage = lazy(() => import('./pages/BadgesPage'));
+const QuizPage = lazy(() => import('./pages/QuizPage'));
+const AiSearchPage = lazy(() => import('./pages/AiSearchPage'));
+const ExplorePage = lazy(() => import('./pages/ExplorePage'));
+const TimelinePage = lazy(() => import('./pages/TimelinePage'));
+const AuthorsPage = lazy(() => import('./pages/AuthorsPage'));
+const MapPage = lazy(() => import('./pages/MapPage'));
+const AccessibilityPage = lazy(() => import('./pages/AccessibilityPage'));
+const TicketsPage = lazy(() => import('./pages/TicketsPage'));
+const QRScannerModal = lazy(() => import('./components/QRScannerModal'));
 
 const AppShell: React.FC = () => {
   // Use Real Auth Hook instead of local state only
@@ -217,6 +218,7 @@ const AppShell: React.FC = () => {
         <ToastContainer toasts={toasts} onRemove={removeToast} />
         
         <main id="main-content" tabIndex={-1} className="focus:outline-none">
+        <Suspense fallback={<RouteSkeleton />}>
         <Routes>
           <Route path="/" element={<HomePage role={userRole} onSetScrolled={setIsScrolled} onSetHeaderVisible={setIsHeaderVisible} />} />
           
@@ -289,6 +291,7 @@ const AppShell: React.FC = () => {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
         </main>
 
         <NavigationOverlays 
@@ -335,7 +338,11 @@ const AppShell: React.FC = () => {
           easyReading={easyReading}
           contextArtworkIdOverride={chatArtworkOverride}
         />
-        <QRScannerModal isOpen={isQRScannerOpen} onClose={() => setIsQRScannerOpen(false)} />
+        {isQRScannerOpen && (
+          <Suspense fallback={null}>
+            <QRScannerModal isOpen={isQRScannerOpen} onClose={() => setIsQRScannerOpen(false)} />
+          </Suspense>
+        )}
       </div>
       </AmbientAudioProvider>
     </Router>

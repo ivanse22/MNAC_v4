@@ -9,6 +9,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { IMAGES } from '../data/images';
 import OptimizedImage from '../components/OptimizedImage';
 import { hapticService } from '../services/hapticService';
+import OfflineTourButton from '../components/OfflineTourButton';
 
 interface ToursPageProps {
   userRole: UserRole;
@@ -338,9 +339,12 @@ const ToursPage: React.FC<ToursPageProps> = ({ userRole }) => {
                     </span>
                   </div>
 
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-white group-hover:text-mnac-accent transition-colors">
-                    Iniciar <ArrowRight size={14} />
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <OfflineTourButton tour={tour} />
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-white group-hover:text-mnac-accent transition-colors">
+                      Iniciar <ArrowRight size={14} />
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

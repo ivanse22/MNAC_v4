@@ -13,15 +13,21 @@ import {
   Loader2,
   Sparkles,
   BookOpen,
-  ArrowRight
+  ArrowRight,
+  ChevronDown,
+  Navigation,
+  FileText
 } from 'lucide-react';
 import { UserRole } from '../types';
 import { ARTWORKS_DATA } from '../data/artworks';
+import { ARTWORK_CURATORIAL_SHEETS } from '../data/artworkMetadata';
+import { ARTWORK_LOCATIONS } from '../data/museumMap';
 import Footer from '../components/Footer';
 import { useAmbientAudio } from '../contexts/AmbientAudioContext';
 import { useAccessibility } from '../contexts/AccessibilityContext';
 import OptimizedImage from '../components/OptimizedImage';
 import ArtworkDeepZoom from '../components/ArtworkDeepZoom';
+import AudioTranscript from '../components/AudioTranscript';
 import { hapticService } from '../services/hapticService';
 import {
   gsap,
@@ -130,6 +136,9 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
       : useSimpleText
       ? artwork.simpleDescription
       : artwork.description;
+
+  const curatorialSheet = ARTWORK_CURATORIAL_SHEETS[artwork.id];
+  const location = ARTWORK_LOCATIONS[artwork.id];
 
   const relatedArtworks = ARTWORKS_DATA.filter(
     (a) =>
@@ -317,6 +326,10 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
               </div>
             )}
 
+            {isThisArtworkActive && !isGeneratingAudio && (
+              <AudioTranscript className="mb-6 max-w-2xl" maxHeightClass="max-h-44" />
+            )}
+
             {/* Tags */}
             <div className="flex flex-wrap gap-2 mb-8">
               {artwork.tags.map((tag) => (
@@ -328,6 +341,69 @@ const ArtworkDetail: React.FC<ArtworkDetailProps> = ({
                 </span>
               ))}
             </div>
+
+            {/* FICHA MUSEOGRÁFICA OFICIAL */}
+            {curatorialSheet && (
+              <details
+                data-hc-surface
+                className="group mb-6 rounded-2xl bg-mnac-surface border border-white/10 open:border-white/20 transition-colors"
+              >
+                <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer min-h-[52px] px-4 py-3.5 flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-2.5">
+                    <FileText size={16} className="text-mnac-accent shrink-0" />
+                    <span className="text-sm font-semibold text-white">Ficha técnica</span>
+                    <span className="text-[11px] font-mono text-mnac-textSecondary tabular-nums">
+                      Cartela {curatorialSheet.cartelaCode}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    className="text-mnac-textSecondary transition-transform duration-200 group-open:rotate-180"
+                  />
+                </summary>
+
+                <dl className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3.5 border-t border-white/10 pt-4">
+                  {[
+                    { label: 'Autoría', value: artwork.artist },
+                    { label: 'Datación', value: artwork.year },
+                    { label: 'Técnica', value: curatorialSheet.technique },
+                    { label: 'Dimensiones', value: curatorialSheet.dimensions },
+                    { label: 'Procedencia', value: curatorialSheet.provenance },
+                    { label: 'Ingreso', value: curatorialSheet.acquisition },
+                    { label: 'Nº de inventario', value: curatorialSheet.inventoryNumber },
+                    {
+                      label: 'Ubicación',
+                      value: location ? `${location.roomCode} · ${location.wing}` : 'Consultar en mostrador'
+                    }
+                  ].map((row) => (
+                    <div key={row.label} className="min-w-0">
+                      <dt className="text-[10px] font-bold uppercase tracking-widest text-mnac-textSecondary mb-0.5">
+                        {row.label}
+                      </dt>
+                      <dd className="text-sm text-white leading-snug">{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                {location && (
+                  <div className="px-4 pb-4">
+                    <Link
+                      to={`/visit/map?artwork=${artwork.id}`}
+                      onClick={() => hapticService.light()}
+                      className="w-full min-h-[46px] flex items-center justify-between gap-3 px-4 rounded-xl bg-black/40 border border-white/10 hover:border-mnac-accent transition-colors"
+                    >
+                      <span className="flex items-center gap-2.5 text-sm font-semibold text-white">
+                        <Navigation size={15} className="text-mnac-accent" />
+                        Cómo llegar desde aquí
+                      </span>
+                      <span className="text-xs font-mono text-mnac-textSecondary tabular-nums">
+                        {location.walkTime}
+                      </span>
+                    </Link>
+                  </div>
+                )}
+              </details>
+            )}
 
             {/* Primary & Secondary Actions */}
             <div className="flex flex-col sm:flex-row gap-3 pt-6 border-t border-white/10">

@@ -15,13 +15,16 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg'],
         manifest: {
-          name: 'MNAC Virtual Experience',
+          name: "MNAC — Museu Nacional d'Art de Catalunya",
           short_name: 'MNAC',
-          description: 'Guía virtual del Museu Nacional d\'Art de Catalunya',
-          theme_color: '#A6192E',
-          background_color: '#F4F1EA',
+          description: 'Audioguía, mapa y colección del Museu Nacional d\'Art de Catalunya',
+          lang: 'es',
+          theme_color: '#1F1F1F',
+          background_color: '#1F1F1F',
           display: 'standalone',
           orientation: 'portrait',
+          start_url: './',
+          scope: './',
           icons: [
             {
               src: 'pwa-192x192.png',
@@ -36,7 +39,28 @@ export default defineConfig(({ mode }) => {
           ]
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          navigateFallback: 'index.html',
           runtimeCaching: [
+            {
+              // Audioguías MP3: descargadas por recorrido (offlineTourService) o al escucharlas
+              urlPattern: ({ url }) => url.pathname.includes('/audio/') && url.pathname.endsWith('.mp3'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mnac-offline-tours-v1',
+                rangeRequests: true,
+                cacheableResponse: { statuses: [0, 200] }
+              }
+            },
+            {
+              // Imágenes de obras (Wikimedia) compartidas con la caché offline de recorridos
+              urlPattern: /^https:\/\/upload\.wikimedia\.org\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mnac-offline-tours-v1',
+                cacheableResponse: { statuses: [0, 200] }
+              }
+            },
             {
               // Cache Unsplash Images (Gallery)
               urlPattern: /^https:\/\/images\.unsplash\.com\/.*/i,
@@ -93,6 +117,27 @@ export default defineConfig(({ mode }) => {
     define: {
       // Reemplazo seguro de process.env para que el frontend acceda a la API KEY
       'process.env.API_KEY': JSON.stringify(env.API_KEY || process.env.API_KEY)
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('html5-qrcode')) return 'vendor-qr';
+            if (id.includes('@google/genai')) return 'vendor-genai';
+            if (id.includes('@supabase')) return 'vendor-supabase';
+            if (id.includes('gsap')) return 'vendor-gsap';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (
+              id.includes('/react/') ||
+              id.includes('/react-dom/') ||
+              id.includes('react-router')
+            ) {
+              return 'vendor-react';
+            }
+          }
+        }
+      }
     },
     server: {
       host: true

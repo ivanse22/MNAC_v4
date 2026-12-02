@@ -22,6 +22,8 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import HairlineMuseumMap, { MuseumPoint } from '../components/HairlineMuseumMap';
+import AudioTranscript from '../components/AudioTranscript';
+import OfflineTourButton from '../components/OfflineTourButton';
 import { hapticService } from '../services/hapticService';
 import { useAmbientAudio } from '../contexts/AmbientAudioContext';
 import {
@@ -619,17 +621,15 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                   Preparando narración...
                 </span>
               </div>
-            ) : (
+            ) : viewMode === 'map' ? (
               <p
                 key={currentArtwork.id}
-                className={`text-center text-mnac-textPrimary/90 leading-relaxed font-light max-w-2xl mx-auto animate-crossfade ${
-                  viewMode === 'map'
-                    ? 'text-xs line-clamp-2'
-                    : 'text-sm md:text-base line-clamp-3 md:line-clamp-none'
-                }`}
+                className="text-center text-mnac-textPrimary/90 leading-relaxed font-light max-w-2xl mx-auto animate-crossfade text-xs line-clamp-2"
               >
                 "{script}"
               </p>
+            ) : (
+              <AudioTranscript maxHeightClass="max-h-24" className="w-full max-w-2xl mx-auto" />
             )}
           </div>
 
@@ -689,6 +689,10 @@ const TourPlayer: React.FC<TourPlayerProps> = ({ userRole }) => {
                     <span className="block text-[10px] opacity-80">{v.desc}</span>
                   </button>
                 ))}
+              </div>
+
+              <div className="pt-1">
+                <OfflineTourButton tour={currentTour} variant="full" />
               </div>
             </div>
           )}

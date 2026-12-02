@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef, Suspense, lazy } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -21,7 +21,7 @@ import OptimizedImage from '../components/OptimizedImage';
 import { IMAGES } from '../data/images';
 import { ARTWORKS_DATA } from '../data/artworks';
 import { hapticService } from '../services/hapticService';
-import QRScannerModal from '../components/QRScannerModal';
+const QRScannerModal = lazy(() => import('../components/QRScannerModal'));
 import {
   gsap,
   ScrollTrigger,
@@ -665,7 +665,11 @@ const HomePage: React.FC<HomePageProps> = ({ role, onSetScrolled, onSetHeaderVis
       </section>
 
       <Footer role={role} />
-      <QRScannerModal isOpen={isScannerOpen} onClose={() => setIsScannerOpen(false)} />
+      {isScannerOpen && (
+        <Suspense fallback={null}>
+          <QRScannerModal isOpen={isScannerOpen} onClose={() => setIsScannerOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 };

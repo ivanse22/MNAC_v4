@@ -263,6 +263,26 @@ h1, h2, h3, .font-display {
   }
 }
 
+/* Skeleton de carga de rutas */
+.mnac-skeleton {
+  background: linear-gradient(90deg, #262626 0%, #2f2f2f 50%, #262626 100%);
+  background-size: 200% 100%;
+  animation: mnacSkeleton 1.4s ease-in-out infinite;
+}
+
+@keyframes mnacSkeleton {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+body.reduce-motion .mnac-skeleton {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mnac-skeleton { animation: none; }
+}
+
 /* ==========================================================================
    SISTEMA UNIVERSAL DE ACCESIBILIDAD VISUAL, COGNITIVA Y SENSORIAL (MNAC)
    Normas de referencia:

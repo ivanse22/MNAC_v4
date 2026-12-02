@@ -4,7 +4,8 @@ import { MapPin, Clock, Train, Bus, Info, Ticket, Coffee, Accessibility, Utensil
 import Footer from '../components/Footer';
 import { UserRole } from '../types';
 import { IMAGES } from '../data/images';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { hapticService } from '../services/hapticService';
 
 interface VisitPageProps {
   role: UserRole;
@@ -12,6 +13,7 @@ interface VisitPageProps {
 
 const VisitPage: React.FC<VisitPageProps> = ({ role }) => {
   const { hash } = useLocation();
+  const navigate = useNavigate();
 
   // Handle auto-scroll to section on load
   useEffect(() => {
@@ -102,9 +104,22 @@ const VisitPage: React.FC<VisitPageProps> = ({ role }) => {
                   <MapIcon className="text-mnac-accent" size={24} />
                   <h3 className="font-serif italic text-3xl text-white">Mapa del Museo</h3>
                </div>
-               <div className="bg-[#0a0a0a] border border-white/10 rounded-sm p-4 text-white overflow-hidden relative group cursor-pointer hover:border-mnac-accent/50 transition-all">
-                  <div className="aspect-video bg-mnac-surface relative overflow-hidden rounded-sm mb-4">
-                     {/* Placeholder visual del mapa */}
+               <div
+                  onClick={() => {
+                    hapticService.light();
+                    navigate('/visit/map');
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate('/visit/map');
+                    }
+                  }}
+                  className="bg-[#0a0a0a] border border-white/10 rounded-2xl p-4 text-white overflow-hidden relative group cursor-pointer hover:border-mnac-accent/60 transition-all"
+               >
+                  <div className="aspect-video bg-mnac-surface relative overflow-hidden rounded-xl mb-4">
                      <div className="absolute inset-0 bg-[url('https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Planol_MNAC.svg/1200px-Planol_MNAC.svg.png')] bg-cover bg-center opacity-30 invert grayscale group-hover:scale-105 transition-transform duration-700"></div>
                      <div className="absolute inset-0 flex items-center justify-center">
                         <ZoomIn size={32} className="text-white opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -113,11 +128,11 @@ const VisitPage: React.FC<VisitPageProps> = ({ role }) => {
                   <div className="flex justify-between items-center">
                      <div>
                         <h4 className="text-lg font-serif italic">Plano Interactivo</h4>
-                        <p className="text-[10px] text-gray-500 uppercase tracking-widest">Nivel 1 & 2</p>
+                        <p className="text-[10px] text-gray-400 uppercase tracking-widest">Planta 1 & Planta 2</p>
                      </div>
-                     <button onClick={() => window.location.href='/visit/map'} className="bg-white/10 text-white p-2 rounded-full hover:bg-mnac-accent transition-colors">
-                        <ExternalLink size={16} />
-                     </button>
+                     <span className="bg-white/10 text-white p-2.5 rounded-full group-hover:bg-mnac-accent transition-colors">
+                        <ArrowRight size={16} />
+                     </span>
                   </div>
                </div>
             </section>
@@ -231,9 +246,13 @@ const VisitPage: React.FC<VisitPageProps> = ({ role }) => {
                    ))}
                  </div>
 
-                 <button className="w-full bg-mnac-accent hover:opacity-90 active:scale-95 rounded-full py-4 text-[10px] font-bold uppercase tracking-[0.3em] transition-all flex items-center justify-center gap-4 group text-white">
+                 <Link
+                    to="/tickets"
+                    onClick={() => hapticService.medium()}
+                    className="w-full bg-mnac-accent hover:opacity-90 active:scale-95 rounded-full py-4 text-[10px] font-bold uppercase tracking-[0.3em] transition-all flex items-center justify-center gap-4 group text-white"
+                 >
                     Comprar Entradas <ArrowRight size={16} className="group-hover:translate-x-2 transition-transform" />
-                 </button>
+                 </Link>
                  <p className="text-center text-[8px] text-gray-500 uppercase tracking-widest mt-6 font-bold italic">
                    * La entrada es válida para dos días durante un mes.
                  </p>

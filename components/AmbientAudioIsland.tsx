@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Play, Pause, SkipForward, X, ArrowUpRight } from 'lucide-react';
 import { useAmbientAudio } from '../contexts/AmbientAudioContext';
 import { hapticService } from '../services/hapticService';
+import AudioTranscript from './AudioTranscript';
 import { gsap, Flip, prefersReducedMotion, pressSquash, releaseRebound } from '../lib/gsapMotion';
 
 const AmbientAudioIsland: React.FC = () => {
@@ -285,6 +286,8 @@ const AmbientAudioIsland: React.FC = () => {
                 <span>{formatTime(duration)}</span>
               </div>
             </div>
+
+            <AudioTranscript maxHeightClass="max-h-28" />
 
             <div className="flex items-center justify-between pt-0.5">
               <button

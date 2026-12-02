@@ -123,6 +123,16 @@ export const AmbientAudioProvider: React.FC<{ children: React.ReactNode; userRol
         hasPreloaded = false;
       }
 
+      // Sin conexión: el HEAD falla, pero el MP3 puede estar en la caché offline del recorrido
+      if (!hasPreloaded && typeof window !== 'undefined' && 'caches' in window) {
+        try {
+          const cached = await caches.match(new URL(preloadedUrl, window.location.href).href);
+          hasPreloaded = Boolean(cached);
+        } catch {
+          // ignore
+        }
+      }
+
       if (reqId !== requestIdRef.current) return;
 
       const curatedScript = `${artwork.title}, de ${artwork.artist}, año ${artwork.year}. ${artwork.description}`;
@@ -326,6 +336,89 @@ export const AmbientAudioProvider: React.FC<{ children: React.ReactNode; userRol
       cleanupSpeechAndBlob();
     };
   }, [cleanupSpeechAndBlob]);
+
+  // --- MEDIA SESSION API: controles nativos en pantalla bloqueada / centro de control ---
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    if (!activeArtwork) {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      return;
+    }
+
+    let artworkSrc = activeArtwork.imageUrl;
+    try {
+      artworkSrc = new URL(activeArtwork.imageUrl, window.location.href).href;
+    } catch {
+      // keep original
+    }
+
+    ms.metadata = new MediaMetadata({
+      title: activeArtwork.title,
+      artist: `${activeArtwork.artist} · ${activeArtwork.year}`,
+      album: activeTour
+        ? `${activeTour.title} · Parada ${stopIndex + 1}/${activeTour.stops.length}`
+        : "Audioguía · Museu Nacional d'Art de Catalunya",
+      artwork: [
+        { src: artworkSrc, sizes: '512x512', type: 'image/jpeg' },
+        { src: artworkSrc, sizes: '256x256', type: 'image/jpeg' }
+      ]
+    });
+  }, [activeArtwork, activeTour, stopIndex]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    navigator.mediaSession.playbackState = activeArtwork ? (isPlaying ? 'playing' : 'paused') : 'none';
+  }, [isPlaying, activeArtwork]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeSet = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Acción no soportada en este navegador
+      }
+    };
+
+    const hasNext = Boolean(activeTour && stopIndex < activeTour.stops.length - 1);
+    const hasPrev = Boolean(activeTour && stopIndex > 0);
+
+    safeSet('play', activeArtwork ? () => { if (!isPlaying) togglePlay(); } : null);
+    safeSet('pause', activeArtwork ? () => { if (isPlaying) togglePlay(); } : null);
+    safeSet('nexttrack', hasNext ? () => nextStop() : null);
+    safeSet('previoustrack', hasPrev ? () => prevStop() : null);
+    safeSet('seekbackward', activeArtwork ? (d) => {
+      const a = audioRef.current;
+      if (a) a.currentTime = Math.max(0, a.currentTime - (d.seekOffset || 10));
+    } : null);
+    safeSet('seekforward', activeArtwork ? (d) => {
+      const a = audioRef.current;
+      if (a && a.duration) a.currentTime = Math.min(a.duration, a.currentTime + (d.seekOffset || 10));
+    } : null);
+    safeSet('seekto', activeArtwork ? (d) => {
+      const a = audioRef.current;
+      if (a && typeof d.seekTime === 'number') a.currentTime = d.seekTime;
+    } : null);
+    safeSet('stop', activeArtwork ? () => dismissAudio() : null);
+  }, [activeArtwork, activeTour, stopIndex, isPlaying, togglePlay, nextStop, prevStop, dismissAudio]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!duration || !Number.isFinite(duration)) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: playbackSpeed,
+        position: Math.min(currentTime, duration)
+      });
+    } catch {
+      // Ignorar estados intermedios inválidos
+    }
+  }, [currentTime, duration, playbackSpeed]);
 
   return (
     <AmbientAudioContext.Provider
